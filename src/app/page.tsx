@@ -278,12 +278,12 @@ export default function ExplorePage() {
               type="search"
               aria-label="Search movies and series"
               placeholder="Search movies and series…"
-              className="h-12 w-full rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] pl-11 pr-12 text-sm text-[var(--foreground)] outline-none transition placeholder:text-[var(--foreground-muted)] focus:border-[var(--primary)] focus:ring-4 focus:ring-[var(--primary-glow)]"
+              className="h-12 w-full rounded-2xl bg-[var(--card-bg)] pl-11 pr-12 text-sm text-[var(--foreground)] shadow-[0_6px_20px_var(--shadow-color)] outline-none transition placeholder:text-[var(--foreground-muted)] focus:ring-4 focus:ring-[var(--primary-glow)]"
             />
             {query ? (
               <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="absolute right-2 top-1/2 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-full text-[var(--foreground-muted)] hover:bg-[var(--sidebar-hover)]"><X size={16} /></button>
             ) : (
-              <kbd className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md border border-[var(--card-border)] px-2 py-0.5 text-xs text-[var(--foreground-muted)] sm:block">/</kbd>
+              <kbd className="absolute right-3 top-1/2 hidden -translate-y-1/2 rounded-md bg-[var(--badge-bg)] px-2 py-0.5 text-xs text-[var(--foreground-muted)] sm:block">/</kbd>
             )}
           </div>
         </header>
@@ -291,7 +291,7 @@ export default function ExplorePage() {
         {loading && feed && <ExploreProgress />}
 
         {!onboardingComplete && !searchingFor && (
-          <aside className="mb-7 flex flex-col gap-4 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <aside className="mb-7 flex flex-col gap-4 rounded-2xl bg-[var(--card-bg)] p-4 shadow-[0_10px_28px_var(--shadow-color)] sm:flex-row sm:items-center sm:justify-between sm:p-5">
             <div className="flex items-center gap-3"><Sparkles size={18} className="shrink-0 text-[var(--primary)]" /><h2 className="font-semibold text-[var(--foreground)]">Personalize your picks</h2></div>
             <div className="flex shrink-0 items-center gap-2"><button type="button" onClick={dismissPersonalization} className="rounded-xl px-3 py-2 text-sm font-semibold text-[var(--foreground-muted)] hover:text-[var(--foreground)]">Later</button><Link href="/onboarding" className="btn-primary inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm">Set up <ArrowRight size={15} /></Link></div>
           </aside>

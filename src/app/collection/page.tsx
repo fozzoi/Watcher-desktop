@@ -307,14 +307,15 @@ function CollectionDetailContent() {
 
       <style jsx>{`
         .collection-detail-page {
-          max-width: 1300px;
-          margin: 0 auto;
+          width: 100%;
+          max-width: 100%;
+          margin: 0;
         }
         .backdrop-header {
           position: relative;
           width: 100%;
-          height: 420px;
-          border-radius: var(--border-radius-lg);
+          height: 440px;
+          border-radius: 0;
           overflow: hidden;
           margin-bottom: -80px;
           background: var(--bg-color);
@@ -324,7 +325,7 @@ function CollectionDetailContent() {
           height: 100%;
           object-fit: cover;
           object-position: center 20%;
-          opacity: 0.88;
+          opacity: 0.9;
         }
         .backdrop-overlay {
           position: absolute;
@@ -338,14 +339,15 @@ function CollectionDetailContent() {
         }
         .back-btn {
           position: absolute;
-          top: 20px;
-          left: 20px;
+          top: 26px;
+          left: calc(var(--sidebar-offset, 244px) + 28px);
           display: inline-flex;
           align-items: center;
           gap: 8px;
           color: var(--foreground);
           background: var(--card-bg);
-          border: 1px solid var(--card-border);
+          border: none;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
           padding: 8px 16px;
           border-radius: 12px;
           cursor: pointer;
@@ -355,13 +357,20 @@ function CollectionDetailContent() {
         }
         .back-btn:hover {
           background: var(--sidebar-hover);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44);
         }
         .collection-content-wrapper {
           position: relative;
           z-index: 5;
+          max-width: 1380px;
+          padding: 0 40px 60px calc(var(--sidebar-offset, 244px) + 32px);
           display: flex;
           flex-direction: column;
           gap: 34px;
+        }
+        @media (max-width: 768px) {
+          .back-btn { top: 18px; left: 16px; }
+          .collection-content-wrapper { padding: 0 16px 80px; }
         }
         .collection-header-box {
           display: flex;
@@ -404,7 +413,8 @@ function CollectionDetailContent() {
           display: inline-flex;
           align-items: center;
           background: var(--badge-bg);
-          border: 1px solid var(--badge-border);
+          border: none;
+          box-shadow: 0 3px 10px var(--shadow-color);
           padding: 6px 12px;
           border-radius: 10px;
           font-size: 13px;

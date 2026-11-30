@@ -7,8 +7,9 @@ import {
   History, 
   Heart, 
   Layers,
-  ChevronLeft,
-  ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
   Trash2, 
   RefreshCw, 
   ArrowUpDown, 
@@ -21,10 +22,17 @@ import {
   Film,
   Tv,
   Compass,
-  Cloud
+  Cloud,
+  Calendar
 } from 'lucide-react';
 import { AsyncStorage } from '@/utils/storage';
 import { getImageUrl, getPersonDetails, getPersonImages, searchTMDB, GLOBAL_CONFIG, setGlobalConfig, buildDetailUrl } from '@/utils/tmdb';
+import {
+  formatLibraryItemDate,
+  groupLibraryItemsByDate,
+  resolveLibraryTimestamp,
+  type LibraryDateMode,
+} from '@/utils/libraryDates';
 import { isAdultContent } from '@/utils/contentSafety';
 import { GENRE_OPTIONS } from '@/utils/userPreferences';
 import { useAuth } from '@/context/AuthContext';
@@ -33,7 +41,7 @@ import RubberSegment from '@/components/RubberSegment';
 import AuroraBackground from '@/components/AuroraBackground';
 import PageLoading from '@/components/PageLoading';
 
-type TabType = 'watchlist' | 'history' | 'artists' | 'collections';
+type TabType = 'watchlist' | 'history' | 'artists';
 type MediaTypeFilter = 'all' | 'movie' | 'tv' | 'collection';
 type SortOption = 'default' | 'title' | 'rating' | 'date';
 
@@ -57,9 +65,11 @@ export default function WatchListPage() {
   const [selectedMediaType, setSelectedMediaType] = useState<MediaTypeFilter>('all');
   const [selectedGenreIds, setSelectedGenreIds] = useState<number[]>([]);
   
-  // Sorting States
+  // Sorting & Grouping States
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [sortDirection, setSortDirection] = useState<'desc' | 'asc'>('desc');
+  const [groupByDate, setGroupByDate] = useState(true);
+  const [isMobileGenresOpen, setIsMobileGenresOpen] = useState(false);
   
   // UI Dialog States
   const [isLinkModalVisible, setIsLinkModalVisible] = useState(false);
@@ -78,7 +88,6 @@ export default function WatchListPage() {
   // Infinite Scroll States
   const [visibleCount, setVisibleCount] = useState(24);
   const observerTarget = useRef<HTMLDivElement>(null);
-  const genreScrollRef = useRef<HTMLDivElement>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -116,17 +125,7 @@ export default function WatchListPage() {
         </span>
       ),
     },
-    {
-      value: 'collections',
-      icon: <Layers size={15} />,
-      label: (
-        <span className="tab-label-wrap">
-          <span>Franchises</span>
-          <span className="count-badge">{collections.length}</span>
-        </span>
-      ),
-    },
-  ], [watchlist.length, history.length, artists.length, collections.length]);
+  ], [watchlist.length, history.length, artists.length]);
 
   const loadData = async () => {
     try {
@@ -313,7 +312,7 @@ export default function WatchListPage() {
         const newList = watchlist.filter(item => item.id !== id);
         setWatchlist(newList);
         await AsyncStorage.setItem('watchlist', JSON.stringify(newList));
-        if (itemToRemove?.media_type === 'collection') {
+        if (itemToRemove?.media_type === 'collection' || collections.some(c => c.id === id)) {
           const newCollections = collections.filter(c => c.id !== id);
           setCollections(newCollections);
           await AsyncStorage.setItem('savedCollections', JSON.stringify(newCollections));
@@ -326,15 +325,6 @@ export default function WatchListPage() {
         const newList = history.filter(item => item.id !== id);
         setHistory(newList);
         await AsyncStorage.setItem('history', JSON.stringify(newList));
-      } else if (type === 'collections') {
-        const newCollections = collections.filter(item => item.id !== id);
-        setCollections(newCollections);
-        await AsyncStorage.setItem('savedCollections', JSON.stringify(newCollections));
-        const newWatchlist = watchlist.filter(item => item.id !== id);
-        if (newWatchlist.length !== watchlist.length) {
-          setWatchlist(newWatchlist);
-          await AsyncStorage.setItem('watchlist', JSON.stringify(newWatchlist));
-        }
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('watcher_local_library_changed'));
@@ -349,9 +339,7 @@ export default function WatchListPage() {
       ? 'Watchlist' 
       : activeTab === 'history' 
       ? 'History' 
-      : activeTab === 'artists' 
-      ? 'Artists' 
-      : 'Franchises';
+      : 'Artists';
     
     const confirm = window.confirm(`Are you sure you want to clear your entire ${tabName}?`);
     if (!confirm) return;
@@ -366,12 +354,6 @@ export default function WatchListPage() {
       } else if (activeTab === 'artists') {
         setArtists([]);
         await AsyncStorage.setItem('favoriteArtists', JSON.stringify([]));
-      } else if (activeTab === 'collections') {
-        setCollections([]);
-        await AsyncStorage.setItem('savedCollections', JSON.stringify([]));
-        const newWatchlist = watchlist.filter(item => item.media_type !== 'collection');
-        setWatchlist(newWatchlist);
-        await AsyncStorage.setItem('watchlist', JSON.stringify(newWatchlist));
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('watcher_local_library_changed'));
@@ -579,10 +561,26 @@ export default function WatchListPage() {
   // Filter and Sort Logic
   const filteredAndSortedItems = useMemo(() => {
     let list: any[] = [];
-    if (activeTab === 'watchlist') list = [...watchlist];
-    else if (activeTab === 'history') list = [...history];
-    else if (activeTab === 'artists') list = [...artists];
-    else if (activeTab === 'collections') list = [...collections];
+    if (activeTab === 'watchlist') {
+      if (selectedMediaType === 'collection') {
+        const merged = new Map<number, any>();
+        collections.forEach((c) => {
+          if (c?.id) merged.set(Number(c.id), c);
+        });
+        watchlist.forEach((item) => {
+          if (item?.media_type === 'collection' && item?.id && !merged.has(Number(item.id))) {
+            merged.set(Number(item.id), item);
+          }
+        });
+        list = Array.from(merged.values());
+      } else {
+        list = [...watchlist];
+      }
+    } else if (activeTab === 'history') {
+      list = [...history];
+    } else if (activeTab === 'artists') {
+      list = [...artists];
+    }
 
     if (activeTab === 'watchlist' && nsfwFilterEnabled) {
       list = list.filter(item => !isAdultContent(item));
@@ -642,11 +640,12 @@ export default function WatchListPage() {
         return sortDirection === 'asc' ? dA.localeCompare(dB) : dB.localeCompare(dA);
       });
     } else if (sortBy === 'default') {
-      const hasTimestamps = list.some(item => Boolean(item.added_at || item.created_at || item.watchedAt));
+      const dateMode: LibraryDateMode = activeTab === 'history' ? 'history' : 'watchlist';
+      const hasTimestamps = list.some(item => resolveLibraryTimestamp(item, dateMode) !== null);
       if (hasTimestamps) {
         list.sort((a, b) => {
-          const tA = Number(a.added_at || a.created_at || a.watchedAt || 0);
-          const tB = Number(b.added_at || b.created_at || b.watchedAt || 0);
+          const tA = resolveLibraryTimestamp(a, dateMode) || 0;
+          const tB = resolveLibraryTimestamp(b, dateMode) || 0;
           if (tA && tB && tA !== tB) {
             return sortDirection === 'asc' ? tA - tB : tB - tA;
           }
@@ -661,6 +660,17 @@ export default function WatchListPage() {
 
     return list;
   }, [activeTab, watchlist, history, artists, collections, nsfwFilterEnabled, searchQuery, selectedMediaType, selectedGenreIds, sortBy, sortDirection]);
+
+  const dateMode: LibraryDateMode = activeTab === 'history' ? 'history' : 'watchlist';
+  const showDateGroups = (activeTab === 'watchlist' || activeTab === 'history') && sortBy === 'default' && groupByDate;
+  const visibleItems = useMemo(
+    () => filteredAndSortedItems.slice(0, visibleCount),
+    [filteredAndSortedItems, visibleCount]
+  );
+  const dateSections = useMemo(
+    () => (showDateGroups ? groupLibraryItemsByDate(visibleItems, dateMode) : []),
+    [showDateGroups, visibleItems, dateMode]
+  );
 
   // Setup intersection observer to load more items
   useEffect(() => {
@@ -757,7 +767,11 @@ export default function WatchListPage() {
             title={`Sort: ${sortBy} (${sortDirection})`}
           >
             <ArrowUpDown size={16} />
-            <span className="btn-text">{sortBy} ({sortDirection})</span>
+            <span className="btn-text">
+              {sortBy === 'default'
+                ? (activeTab === 'history' ? 'watched' : activeTab === 'watchlist' ? 'added' : 'recent')
+                : sortBy} ({sortDirection})
+            </span>
           </button>
 
           {/* Import sync options button */}
@@ -844,7 +858,7 @@ export default function WatchListPage() {
         onChange={handleImageChange} 
       />
 
-      {/* Main Tabs Navigation via React Bits RubberSegment */}
+      {/* Main Tabs + Right-aligned Media Type Filters & By Date Toggle */}
       <div className="tabs-row animate-fade-in-up">
         <RubberSegment
           items={mainTabItems}
@@ -865,82 +879,115 @@ export default function WatchListPage() {
           draggable
           className="watchlist-rubber-segment"
         />
-      </div>
 
-      {/* Media Type and Genre Filter Pills (Watchlist & History) */}
-      {(activeTab === 'watchlist' || activeTab === 'history') && (
-        <div className="filters-container animate-fade-in-up">
-          {/* Media Type Chips */}
-          <div className="media-type-pills">
-            <button 
+        {(activeTab === 'watchlist' || activeTab === 'history') && (
+          <div className="media-type-pills tabs-right-filters">
+            <button
               className={`pill-btn ${selectedMediaType === 'all' ? 'active' : ''}`}
               onClick={() => setSelectedMediaType('all')}
             >
               All
             </button>
-            <button 
+            <button
               className={`pill-btn ${selectedMediaType === 'movie' ? 'active' : ''}`}
               onClick={() => setSelectedMediaType(selectedMediaType === 'movie' ? 'all' : 'movie')}
             >
               <Film size={13} />
               <span>Movies</span>
             </button>
-            <button 
+            <button
               className={`pill-btn ${selectedMediaType === 'tv' ? 'active' : ''}`}
               onClick={() => setSelectedMediaType(selectedMediaType === 'tv' ? 'all' : 'tv')}
             >
               <Tv size={13} />
               <span>Series</span>
             </button>
-            <button 
+            <button
               className={`pill-btn ${selectedMediaType === 'collection' ? 'active' : ''}`}
               onClick={() => setSelectedMediaType(selectedMediaType === 'collection' ? 'all' : 'collection')}
             >
               <Layers size={13} />
               <span>Franchises</span>
             </button>
-          </div>
-
-          <div className="filter-divider" />
-
-          {/* Genre Chips Carousel */}
-          <div className="genres-carousel">
             <button
               type="button"
-              className="genres-scroll-arrow"
-              onClick={() => genreScrollRef.current?.scrollBy({ left: -240, behavior: 'smooth' })}
-              aria-label="Scroll genres left"
+              className={`pill-btn ${showDateGroups ? 'active' : ''}`}
+              onClick={() => {
+                if (sortBy !== 'default') {
+                  setSortBy('default');
+                  setGroupByDate(true);
+                } else {
+                  setGroupByDate((prev) => !prev);
+                }
+              }}
+              title="Group items by date added or watched"
             >
-              <ChevronLeft size={17} />
+              <Calendar size={13} />
+              <span>By Date</span>
             </button>
-            <div className="genres-scroll-row" ref={genreScrollRef}>
-              {GENRE_OPTIONS.map(genre => {
-                const isSelected = selectedGenreIds.includes(genre.id);
-                return (
+          </div>
+        )}
+      </div>
+
+      {/* Full Genre Chips (adapts into expandable drawer on small screens) */}
+      {(activeTab === 'watchlist' || activeTab === 'history') && (
+        <div className="filters-container genres-section animate-fade-in-up">
+          <div className="genres-mobile-bar">
+            <button
+              type="button"
+              className={`pill-btn genres-mobile-toggle ${isMobileGenresOpen || selectedGenreIds.length > 0 ? 'active' : ''}`}
+              onClick={() => setIsMobileGenresOpen((prev) => !prev)}
+              aria-expanded={isMobileGenresOpen}
+            >
+              <SlidersHorizontal size={13} />
+              <span>Genres{selectedGenreIds.length > 0 ? ` (${selectedGenreIds.length})` : ''}</span>
+              {isMobileGenresOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+            {selectedGenreIds.length > 0 && (
+              <div className="genres-mobile-active">
+                {GENRE_OPTIONS.filter((g) => selectedGenreIds.includes(g.id)).map((genre) => (
                   <button
                     key={genre.id}
-                    className={`genre-chip ${isSelected ? 'active' : ''}`}
-                    onClick={() => {
-                      setSelectedGenreIds(prev =>
-                        prev.includes(genre.id) ? prev.filter(id => id !== genre.id) : [...prev, genre.id]
-                      );
-                    }}
+                    type="button"
+                    className="genre-chip active"
+                    onClick={() => setSelectedGenreIds((prev) => prev.filter((id) => id !== genre.id))}
                   >
                     <span className="genre-emoji">{genre.emoji}</span>
                     <span className="genre-label">{genre.label}</span>
-                    {isSelected && <X size={12} className="genre-clear" />}
+                    <X size={12} className="genre-clear" />
                   </button>
-                );
-              })}
-            </div>
-            <button
-              type="button"
-              className="genres-scroll-arrow"
-              onClick={() => genreScrollRef.current?.scrollBy({ left: 240, behavior: 'smooth' })}
-              aria-label="Scroll genres right"
-            >
-              <ChevronRight size={17} />
-            </button>
+                ))}
+                <button
+                  type="button"
+                  className="genres-clear-all-btn"
+                  onClick={() => setSelectedGenreIds([])}
+                >
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className={`genres-full-grid ${isMobileGenresOpen ? 'is-open' : ''}`}>
+            {GENRE_OPTIONS.map((genre) => {
+              const isSelected = selectedGenreIds.includes(genre.id);
+              return (
+                <button
+                  key={genre.id}
+                  type="button"
+                  className={`genre-chip ${isSelected ? 'active' : ''}`}
+                  onClick={() => {
+                    setSelectedGenreIds((prev) =>
+                      prev.includes(genre.id) ? prev.filter((id) => id !== genre.id) : [...prev, genre.id]
+                    );
+                  }}
+                >
+                  <span className="genre-emoji">{genre.emoji}</span>
+                  <span className="genre-label">{genre.label}</span>
+                  {isSelected && <X size={12} className="genre-clear" />}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -958,17 +1005,16 @@ export default function WatchListPage() {
         <PageLoading label="Loading your library" className="min-h-64" />
       ) : filteredAndSortedItems.length > 0 ? (
         <>
-          <div className="media-grid animate-fade-in-up">
-            {filteredAndSortedItems.slice(0, visibleCount).map((item) => {
+          {(() => {
+            const renderLibraryCard = (item: any) => {
               const isArtist = activeTab === 'artists' || item.known_for_department !== undefined;
-              const isCollection = activeTab === 'collections' || item.media_type === 'collection';
+              const isCollection = item.media_type === 'collection';
               const mediaType = item.media_type || (item.first_air_date ? 'tv' : 'movie');
               const titleText = item.title || item.name || 'Unknown';
               const imagePath = isArtist 
                 ? item.profile_path 
                 : (item.poster_path || item.backdrop_path);
               
-              // Link destination
               let targetHref = buildDetailUrl(item);
               if (isArtist) targetHref = `/cast?id=${item.id}`;
               else if (isCollection) targetHref = `/collection?id=${item.id}&name=${encodeURIComponent(titleText)}`;
@@ -976,9 +1022,15 @@ export default function WatchListPage() {
               const releaseYear = (item.release_date || item.first_air_date)
                 ? String(item.release_date || item.first_air_date).substring(0, 4)
                 : null;
+              const entryDate = !isArtist
+                ? formatLibraryItemDate(resolveLibraryTimestamp(item, dateMode))
+                : null;
+              const subtextLabel = entryDate
+                ? (releaseYear ? `${releaseYear} · ${entryDate}` : entryDate)
+                : (releaseYear || 'Media');
 
               return (
-                <div key={`${activeTab}-${item.id}`} className="library-card-wrapper">
+                <div key={`${activeTab}-${mediaType}-${item.id}`} className="library-card-wrapper">
                   <Link href={targetHref} className="card-link">
                     <div className="card-image-box">
                       <img 
@@ -1017,16 +1069,16 @@ export default function WatchListPage() {
 
                       {/* Delete item / watchlist heart button */}
                       <button 
-                        className={`remove-btn ${activeTab === 'watchlist' || activeTab === 'collections' ? 'watchlist-heart-btn' : ''}`}
+                        className={`remove-btn ${activeTab === 'watchlist' ? 'watchlist-heart-btn' : ''}`}
                         onClick={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
                           handleRemove(item.id, activeTab);
                         }}
-                        title={activeTab === 'watchlist' ? "Remove from Watchlist" : activeTab === 'collections' ? "Remove from saved franchises" : "Remove from library"}
-                        aria-label={activeTab === 'watchlist' ? "Remove from Watchlist" : activeTab === 'collections' ? "Remove from saved franchises" : "Remove from library"}
+                        title={activeTab === 'watchlist' ? (isCollection ? "Remove from saved franchises" : "Remove from Watchlist") : "Remove from library"}
+                        aria-label={activeTab === 'watchlist' ? (isCollection ? "Remove from saved franchises" : "Remove from Watchlist") : "Remove from library"}
                       >
-                        {activeTab === 'watchlist' || activeTab === 'collections' ? (
+                        {activeTab === 'watchlist' ? (
                           <Heart 
                             size={18} 
                             fill="var(--primary)" 
@@ -1046,17 +1098,46 @@ export default function WatchListPage() {
                         {isArtist ? (
                           <span>{item.known_for_department || 'Cast & Crew'}</span>
                         ) : isCollection ? (
-                          <span>{item.parts_count ? `${item.parts_count} Films Collection` : 'Franchise Collection'}</span>
+                          <span>
+                            {entryDate
+                              ? `${item.parts_count ? `${item.parts_count} Films` : 'Franchise'} · ${entryDate}`
+                              : (item.parts_count ? `${item.parts_count} Films Collection` : 'Franchise Collection')}
+                          </span>
                         ) : (
-                          <span>{releaseYear || 'Media'}</span>
+                          <span>{subtextLabel}</span>
                         )}
                       </div>
                     </div>
                   </Link>
                 </div>
               );
-            })}
-          </div>
+            };
+
+            if (showDateGroups && dateSections.length > 0) {
+              return (
+                <div className="month-sections-stack animate-fade-in-up">
+                  {dateSections.map((section) => (
+                    <section key={section.key} className="month-section">
+                      <div className="month-section-header">
+                        <h2 className="month-section-title">{section.label}</h2>
+                        <div className="month-section-rule" />
+                        <span className="month-section-count">{section.items.length}</span>
+                      </div>
+                      <div className="media-grid">
+                        {section.items.map(renderLibraryCard)}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              );
+            }
+
+            return (
+              <div className="media-grid animate-fade-in-up">
+                {visibleItems.map(renderLibraryCard)}
+              </div>
+            );
+          })()}
           {filteredAndSortedItems.length > visibleCount && (
             <div ref={observerTarget} style={{ height: '20px', width: '100%', marginTop: '20px' }} />
           )}
@@ -1068,10 +1149,8 @@ export default function WatchListPage() {
               <Bookmark size={36} />
             ) : activeTab === 'history' ? (
               <History size={36} />
-            ) : activeTab === 'artists' ? (
-              <Heart size={36} />
             ) : (
-              <Layers size={36} />
+              <Heart size={36} />
             )}
           </div>
           <h2>
@@ -1081,9 +1160,7 @@ export default function WatchListPage() {
               ? "Your Watchlist is empty"
               : activeTab === 'history'
               ? "Nothing watched yet"
-              : activeTab === 'artists'
-              ? "No favorite artists"
-              : "No saved franchises"}
+              : "No favorite artists"}
           </h2>
           <p>
             {searchQuery || selectedGenreIds.length > 0 || selectedMediaType !== 'all'
@@ -1092,9 +1169,7 @@ export default function WatchListPage() {
               ? "Save movies and series you want to watch next by clicking the Bookmark icon."
               : activeTab === 'history'
               ? "Titles you mark as watched or stream will automatically appear in this history."
-              : activeTab === 'artists'
-              ? "Follow favorite actors & directors to track their filmography and releases."
-              : "Save whole movie universes and collections from movie detail pages."}
+              : "Follow favorite actors & directors to track their filmography and releases."}
           </p>
 
           <div className="empty-actions">
@@ -1384,13 +1459,22 @@ export default function WatchListPage() {
         .tabs-row {
           display: flex;
           align-items: center;
-          margin-bottom: 24px;
-          max-width: 680px;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 14px;
+          margin-bottom: 18px;
+          border-bottom: 1px solid var(--card-border);
+          padding-bottom: 14px;
+          max-width: none;
+        }
+
+        .tabs-right-filters {
+          margin-left: auto;
         }
 
         :global(.watchlist-rubber-segment) {
-          border: 1px solid rgba(255, 255, 255, 0.08);
-          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+          border: none;
+          box-shadow: 0 4px 20px rgba(0, 0, 0, 0.22);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
         }
@@ -1417,33 +1501,37 @@ export default function WatchListPage() {
           color: #ffffff !important;
         }
 
-        /* Filter Row */
+        /* Filter & Full Genre Bar */
         .filters-container {
           display: flex;
-          align-items: center;
-          gap: 16px;
-          margin-bottom: 28px;
-          overflow-x: auto;
-          padding-bottom: 6px;
+          flex-direction: column;
+          align-items: stretch;
+          gap: 10px;
+          margin-bottom: 24px;
+          overflow: visible;
         }
 
         .media-type-pills {
           display: flex;
-          gap: 6px;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 7px;
           flex-shrink: 0;
         }
 
         .pill-btn {
-          background: rgba(255, 255, 255, 0.04);
+          background: var(--card-bg);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
-          border: 1px solid var(--card-border);
-          border-radius: 20px;
-          padding: 6px 14px;
+          border: none;
+          box-shadow: 0 2px 10px var(--shadow-color);
+          border-radius: 11px;
+          min-height: 34px;
+          padding: 6px 13px;
           color: var(--foreground-muted);
           font-size: 12.5px;
           font-weight: 600;
-          display: flex;
+          display: inline-flex;
           align-items: center;
           gap: 6px;
           cursor: pointer;
@@ -1453,75 +1541,67 @@ export default function WatchListPage() {
 
         .pill-btn:hover {
           color: var(--foreground);
-          border-color: rgba(255, 255, 255, 0.2);
+          background: var(--sidebar-hover);
         }
 
         .pill-btn.active {
           background: var(--foreground);
           color: var(--bg-color);
-          border-color: var(--foreground);
           font-weight: 700;
         }
 
-        .filter-divider {
-          width: 1px;
-          height: 22px;
-          background: rgba(255, 255, 255, 0.1);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          flex-shrink: 0;
-        }
-
-        .genres-scroll-row {
-          display: flex;
-          flex: 1;
-          gap: 8px;
-          overflow-x: auto;
-          scrollbar-width: none;
-          min-width: 0;
-          scroll-behavior: smooth;
-        }
-
-        .genres-scroll-row::-webkit-scrollbar {
+        .genres-mobile-bar {
           display: none;
         }
 
-        .genres-carousel {
+        .genres-mobile-active {
           display: flex;
-          flex: 1;
           align-items: center;
           gap: 6px;
+          overflow-x: auto;
+          scrollbar-width: none;
+          flex: 1;
           min-width: 0;
+          padding-bottom: 2px;
         }
 
-        .genres-scroll-arrow {
-          display: inline-flex;
-          flex: 0 0 30px;
-          width: 30px;
-          height: 30px;
-          align-items: center;
-          justify-content: center;
-          border: 1px solid var(--card-border);
-          border-radius: 50%;
-          background: var(--card-bg);
+        .genres-mobile-active::-webkit-scrollbar {
+          display: none;
+        }
+
+        .genres-clear-all-btn {
+          background: transparent;
+          border: none;
           color: var(--foreground-muted);
+          font-size: 12px;
+          font-weight: 600;
+          padding: 4px 8px;
           cursor: pointer;
-          transition: color 160ms ease, border-color 160ms ease, background 160ms ease;
+          white-space: nowrap;
+          flex-shrink: 0;
         }
 
-        .genres-scroll-arrow:hover {
+        .genres-clear-all-btn:hover {
           color: var(--foreground);
-          border-color: var(--primary);
-          background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
+        }
+
+        .genres-full-grid {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          width: 100%;
         }
 
         .genre-chip {
-          background: rgba(255, 255, 255, 0.04);
+          background: var(--card-bg);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
-          border: 1px solid var(--card-border);
-          border-radius: 20px;
-          padding: 5px 12px;
+          border: none;
+          box-shadow: 0 2px 8px var(--shadow-color);
+          border-radius: 11px;
+          min-height: 34px;
+          padding: 6px 12px;
           color: var(--foreground-muted);
           font-size: 12px;
           font-weight: 600;
@@ -1534,15 +1614,12 @@ export default function WatchListPage() {
         }
 
         .genre-chip:hover {
-          border-color: rgba(255, 255, 255, 0.2);
+          background: var(--sidebar-hover);
           color: var(--foreground);
         }
 
         .genre-chip.active {
-          background: rgba(229, 9, 20, 0.15);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          border-color: var(--primary);
+          background: color-mix(in srgb, var(--primary) 18%, var(--card-bg));
           color: var(--primary);
           font-weight: 700;
         }
@@ -1780,6 +1857,59 @@ export default function WatchListPage() {
         .card-subtext {
           font-size: 11.5px;
           color: var(--foreground-muted);
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+
+        /* Month-grouped library sections */
+        .month-sections-stack {
+          display: flex;
+          flex-direction: column;
+          gap: 36px;
+        }
+
+        .month-section {
+          display: flex;
+          flex-direction: column;
+          gap: 16px;
+        }
+
+        .month-section-header {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+        }
+
+        .month-section-title {
+          font-size: 12.5px;
+          font-weight: 700;
+          letter-spacing: 1.4px;
+          text-transform: uppercase;
+          color: var(--foreground-muted);
+          margin: 0;
+          white-space: nowrap;
+        }
+
+        .month-section-rule {
+          flex: 1;
+          height: 1px;
+          background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.02));
+        }
+
+        [data-theme="light"] .month-section-rule {
+          background: linear-gradient(90deg, rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.02));
+        }
+
+        .month-section-count {
+          font-size: 11.5px;
+          font-weight: 700;
+          color: var(--foreground-muted);
+          background: var(--badge-bg);
+          padding: 3px 9px;
+          border-radius: 999px;
+          box-shadow: 0 2px 8px var(--shadow-color);
+          white-space: nowrap;
         }
 
         /* Empty state */
@@ -2062,18 +2192,9 @@ export default function WatchListPage() {
           }
 
           .tabs-row {
-            overflow-x: auto;
-            scrollbar-width: none;
-            -webkit-overflow-scrolling: touch;
             max-width: 100%;
-            gap: 6px;
-            padding: 4px;
-            border-radius: 14px;
+            gap: 10px;
             margin-bottom: 14px;
-          }
-
-          .tabs-row::-webkit-scrollbar {
-            display: none;
           }
 
           .tab-btn {
@@ -2086,7 +2207,7 @@ export default function WatchListPage() {
 
           .filters-container {
             margin-bottom: 16px;
-            gap: 10px;
+            gap: 8px;
           }
 
           .pill-btn {
@@ -2199,14 +2320,18 @@ export default function WatchListPage() {
           margin-bottom: 18px;
           border-bottom: 1px solid var(--card-border);
           padding-bottom: 14px;
+          justify-content: space-between;
+          align-items: center;
+          flex-wrap: wrap;
+          gap: 14px;
         }
 
         :global(.watchlist-rubber-segment) {
           max-width: 100%;
-          border: 1px solid var(--card-border);
+          border: none;
           border-radius: 14px;
           background: var(--card-bg);
-          box-shadow: none;
+          box-shadow: 0 4px 16px var(--shadow-color);
           backdrop-filter: blur(16px);
           -webkit-backdrop-filter: blur(16px);
         }
@@ -2218,14 +2343,15 @@ export default function WatchListPage() {
         }
 
         .filters-container {
-          flex-wrap: wrap;
+          display: flex;
+          flex-direction: column;
+          align-items: stretch;
           gap: 10px;
           margin-bottom: 24px;
           overflow: visible;
         }
 
-        .media-type-pills,
-        .genres-scroll-row {
+        .media-type-pills {
           gap: 7px;
         }
 
@@ -2241,26 +2367,53 @@ export default function WatchListPage() {
         .pill-btn.active {
           background: var(--foreground);
           color: var(--bg-color);
-          border-color: var(--foreground);
-        }
-
-        .filter-divider {
-          display: none;
-        }
-
-        .genres-scroll-row {
-          max-width: 100%;
-          padding: 1px 0 3px;
         }
 
         @media (max-width: 768px) {
-          .genres-scroll-arrow {
+          .tabs-row {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 10px;
+            padding-bottom: 12px;
+          }
+
+          :global(.watchlist-rubber-segment) {
+            overflow-x: auto;
+            scrollbar-width: none;
+          }
+
+          :global(.watchlist-rubber-segment::-webkit-scrollbar) {
             display: none;
+          }
+
+          .tabs-right-filters {
+            margin-left: 0;
+            width: 100%;
+            justify-content: flex-start;
+          }
+
+          .genres-mobile-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+          }
+
+          .genres-full-grid {
+            display: none;
+            gap: 7px;
+          }
+
+          .genres-full-grid.is-open {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            padding-top: 2px;
           }
         }
 
         .genre-chip.active {
-          background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
+          background: color-mix(in srgb, var(--primary) 16%, var(--card-bg));
         }
 
         .sync-banner {

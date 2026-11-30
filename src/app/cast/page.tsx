@@ -20,7 +20,7 @@ import {
   TMDBImage 
 } from '@/utils/tmdb';
 import { AsyncStorage } from '@/utils/storage';
-import { useImagePalette } from '@/utils/colorExtractor';
+import { useImagePalette, getReadableOnHex } from '@/utils/colorExtractor';
 import MovieCard from '@/components/MovieCard';
 
 function CastDetailContent() {
@@ -49,6 +49,7 @@ function CastDetailContent() {
   const { palette } = useImagePalette(heroThumbUrl);
   const ambientBg = palette?.pastelDark || null;
   const dominantAccent = palette?.dominant || null;
+  const onCastAccent = getReadableOnHex(dominantAccent || '#ffffff');
 
   // Ambient body background and root CSS sync (for navigation tab bar / sidebar)
   useEffect(() => {
@@ -299,6 +300,8 @@ function CastDetailContent() {
       style={{
         ['--cast-ambient-bg' as any]: ambientBg || 'var(--bg-color)',
         ['--cast-ambient-accent' as any]: dominantAccent || 'var(--primary)',
+        ['--cast-on-accent' as any]: onCastAccent,
+        ...(dominantAccent ? { ['--primary' as any]: dominantAccent } : {}),
         position: 'relative',
         transition: 'background-color 0.4s ease',
       }}
@@ -325,8 +328,7 @@ function CastDetailContent() {
         style={{
           position: 'relative',
           zIndex: 2,
-          background: ambientBg ? 'rgba(255, 255, 255, 0.04)' : undefined,
-          borderColor: dominantAccent ? `${dominantAccent}33` : undefined,
+          borderColor: dominantAccent ? `${dominantAccent}44` : undefined,
         }}
       >
         <div 
@@ -647,21 +649,23 @@ function CastDetailContent() {
         }
 
         .cast-detail-page.is-ambient :global(.tab-btn) {
-          background: rgba(255, 255, 255, 0.08) !important;
-          color: rgba(255, 255, 255, 0.75) !important;
-          border: 1px solid rgba(255, 255, 255, 0.14) !important;
+          background: rgba(255, 255, 255, 0.13) !important;
+          color: rgba(255, 255, 255, 0.88) !important;
+          border: none !important;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
         }
         .cast-detail-page.is-ambient :global(.tab-btn.active) {
           background: var(--primary) !important;
-          color: #ffffff !important;
+          color: var(--cast-on-accent, #ffffff) !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
         }
 
         .cast-detail-page.is-ambient :global(.cast-hero-panel) {
-          background: rgba(255, 255, 255, 0.05) !important;
-          border-color: rgba(255, 255, 255, 0.12) !important;
-          box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4) !important;
-          backdrop-filter: blur(28px) saturate(190%) !important;
-          -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
+          background: color-mix(in srgb, var(--cast-ambient-accent, #ffffff) 12%, rgba(255, 255, 255, 0.11)) !important;
+          border: none !important;
+          box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32) !important;
+          backdrop-filter: blur(28px) saturate(205%) !important;
+          -webkit-backdrop-filter: blur(28px) saturate(205%) !important;
         }
 
         .cast-detail-page.is-ambient :global(.cast-title),
@@ -678,24 +682,26 @@ function CastDetailContent() {
         }
 
         .cast-detail-page.is-ambient :global(.badge) {
-          background: rgba(255, 255, 255, 0.08) !important;
+          background: rgba(255, 255, 255, 0.09) !important;
           color: rgba(255, 255, 255, 0.9) !important;
-          border-color: rgba(255, 255, 255, 0.15) !important;
+          border: none !important;
+          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25) !important;
         }
 
         .cast-detail-page.is-ambient :global(.back-btn),
         .cast-detail-page.is-ambient :global(.btn-secondary) {
-          background: rgba(255, 255, 255, 0.08) !important;
+          background: rgba(255, 255, 255, 0.09) !important;
           color: #ffffff !important;
-          border: 1px solid rgba(255, 255, 255, 0.16) !important;
+          border: none !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3) !important;
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
         }
 
         .cast-detail-page.is-ambient :global(.back-btn:hover),
         .cast-detail-page.is-ambient :global(.btn-secondary:hover) {
-          background: rgba(255, 255, 255, 0.16) !important;
-          border-color: rgba(255, 255, 255, 0.28) !important;
+          background: rgba(255, 255, 255, 0.18) !important;
+          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38) !important;
         }
         .cast-nav-bar {
           display: flex;

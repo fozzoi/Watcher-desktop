@@ -31,20 +31,12 @@ import {
   saveDetailVibe,
 } from '@/utils/chatStorage';
 import { recordMediaCast } from '@/utils/castIndexer';
-import { useImagePalette, warmPaletteForMedia, AMBIENT_PENDING_BG } from '@/utils/colorExtractor';
+import { useImagePalette, warmPaletteForMedia, AMBIENT_PENDING_BG, getReadableOnHex } from '@/utils/colorExtractor';
 import MovieCard from '@/components/MovieCard';
 import PageLoading from '@/components/PageLoading';
 import TorrentModal from '@/components/TorrentModal';
 import axios from 'axios';
 import { Split } from 'loading-dev';
-
-// Picks black/white text for a given hex background
-const readableOn = (hex: string) => {
-  const h = (hex || '').replace('#', '');
-  if (h.length < 6) return '#ffffff';
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-  return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#111111' : '#ffffff';
-};
 
 function DetailContent() {
   const router = useRouter();
@@ -147,8 +139,8 @@ function DetailContent() {
     : null;
   const { palette } = useImagePalette(heroThumbUrl);
   const ambientBg = palette?.pastelDark || null;
-  const dominantAccent = palette?.dominant || '#e50914';
-  const onAccent = readableOn(dominantAccent);
+  const dominantAccent = palette?.dominant || '#ff7eb6';
+  const onAccent = getReadableOnHex(dominantAccent);
 
   // Carousel refs
   const castScrollRef = useRef<HTMLDivElement>(null);
@@ -917,8 +909,8 @@ function DetailContent() {
         ['--on-accent' as any]: onAccent,
         // re-point the theme primary so every var(--primary) follows the poster colour
         ['--primary' as any]: dominantAccent,
-        ['--primary-glow' as any]: `${dominantAccent}66`,
-        ['--primary-gradient' as any]: `linear-gradient(135deg, ${dominantAccent}, color-mix(in srgb, ${dominantAccent} 65%, #000))`,
+        ['--primary-glow' as any]: `${dominantAccent}77`,
+        ['--primary-gradient' as any]: `linear-gradient(135deg, color-mix(in srgb, ${dominantAccent} 78%, #ffffff), ${dominantAccent})`,
         backgroundColor: ambientBg || 'var(--bg-color)',
         minHeight: '100vh',
         transition: 'background-color 0.4s ease',
@@ -943,7 +935,7 @@ function DetailContent() {
           <div className="main-meta-box">
             <div
               className="poster-box"
-              style={{ boxShadow: `0 16px 40px rgba(0, 0, 0, 0.6), 0 0 40px ${dominantAccent}40`, borderColor: `${dominantAccent}55` }}
+              style={{ boxShadow: `0 18px 44px rgba(0, 0, 0, 0.65), 0 0 40px ${dominantAccent}38` }}
             >
               <img src={getImageUrl(movie.poster_path, 'w500')} alt={titleText} className="poster-img" />
             </div>
@@ -1995,13 +1987,13 @@ function DetailContent() {
           background-color: var(--detail-ambient-bg, var(--bg-color));
           transition: background-color 0.4s ease;
 
-          --tint: rgba(255, 255, 255, 0.08);
-          --tint-hover: rgba(255, 255, 255, 0.14);
-          --tint-strong: rgba(255, 255, 255, 0.2);
-          --tint-border: rgba(255, 255, 255, 0.14);
-          --tint-border-strong: rgba(255, 255, 255, 0.28);
-          --accent-text: color-mix(in srgb, var(--accent, #e50914) 65%, #ffffff);
-          --tint-shadow: rgba(0, 0, 0, 0.25);
+          --tint: color-mix(in srgb, var(--accent, #ffffff) 14%, rgba(255, 255, 255, 0.13));
+          --tint-hover: color-mix(in srgb, var(--accent, #ffffff) 22%, rgba(255, 255, 255, 0.21));
+          --tint-strong: color-mix(in srgb, var(--accent, #ffffff) 28%, rgba(255, 255, 255, 0.25));
+          --tint-border: rgba(255, 255, 255, 0.16);
+          --tint-border-strong: rgba(255, 255, 255, 0.30);
+          --accent-text: color-mix(in srgb, var(--accent, #ff85c0) 78%, #ffffff);
+          --tint-shadow: rgba(0, 0, 0, 0.2);
         }
 
         @media (max-width: 1024px) {
@@ -2025,11 +2017,11 @@ function DetailContent() {
         /* Shared tinted card surface */
         .tint-card {
           background: var(--tint);
-          border: 1px solid var(--tint-border);
+          border: none;
           border-radius: var(--border-radius-md);
           backdrop-filter: blur(14px);
           -webkit-backdrop-filter: blur(14px);
-          box-shadow: 0 8px 28px var(--tint-shadow);
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.34);
         }
         .synopsis-box { padding: 22px 26px; border: none !important; }
         .director-section { padding: 20px 22px; overflow: visible; border: none !important; }
@@ -2069,32 +2061,33 @@ function DetailContent() {
         .detail-container :global(.btn-primary) {
           background: var(--primary-gradient) !important;
           color: var(--on-accent, #fff) !important;
-          border: 1px solid transparent !important;
-          box-shadow: 0 6px 20px var(--tint-shadow);
+          border: none !important;
+          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.38), 0 4px 16px var(--tint-shadow);
         }
         .detail-container :global(.btn-primary:hover) {
           filter: brightness(1.08);
-          box-shadow: 0 8px 26px var(--tint-strong);
+          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45), 0 6px 20px var(--tint-strong);
         }
         .detail-container :global(.btn-secondary) {
           background: var(--tint) !important;
           color: #ffffff !important;
-          border: 1px solid var(--tint-border) !important;
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
+          border: none !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32), 0 2px 6px rgba(0, 0, 0, 0.2) !important;
+          backdrop-filter: blur(14px);
+          -webkit-backdrop-filter: blur(14px);
         }
         .detail-container :global(.btn-secondary:hover) {
           background: var(--tint-hover) !important;
-          border-color: var(--tint-border-strong) !important;
+          box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42), 0 4px 10px rgba(0, 0, 0, 0.25) !important;
         }
 
         /* ═════════ Backdrop ═════════ */
         .backdrop-header {
           position: relative;
           width: 100%;
-          height: 480px;
-          min-height: 420px;
-          max-height: 55vh;
+          height: 500px;
+          min-height: 430px;
+          max-height: 58vh;
           overflow: hidden;
           background: var(--detail-ambient-bg, var(--bg-color));
           transition: background-color 0.4s ease;
@@ -2105,16 +2098,16 @@ function DetailContent() {
           width: 100%; height: 100%;
           object-fit: cover;
           object-position: center 20%;
-          opacity: 0.88;
+          opacity: 0.9;
         }
         .backdrop-overlay {
           position: absolute;
           inset: 0;
           background: linear-gradient(
             180deg,
-            rgba(0, 0, 0, 0.08) 0%,
-            rgba(0, 0, 0, 0.35) 45%,
-            rgba(0, 0, 0, 0.7) 75%,
+            transparent 0%,
+            color-mix(in srgb, var(--detail-ambient-bg, var(--bg-color)) 32%, transparent) 48%,
+            color-mix(in srgb, var(--detail-ambient-bg, var(--bg-color)) 82%, transparent) 80%,
             var(--detail-ambient-bg, var(--bg-color)) 100%
           );
           pointer-events: none;
@@ -2122,12 +2115,14 @@ function DetailContent() {
 
         .back-btn {
           position: absolute;
-          top: 30px; left: 40px;
+          top: 28px;
+          left: calc(var(--sidebar-offset, 244px) + 28px);
           color: #fff;
-          background: var(--tint);
-          border: 1px solid var(--tint-border);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
+          background: rgba(18, 18, 24, 0.48);
+          border: none;
+          box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.28);
+          backdrop-filter: blur(16px);
+          -webkit-backdrop-filter: blur(16px);
           border-radius: 50%;
           width: 44px; height: 44px;
           display: flex; align-items: center; justify-content: center;
@@ -2135,13 +2130,22 @@ function DetailContent() {
           transition: var(--transition-smooth);
           z-index: 10;
         }
-        .back-btn:hover { background: var(--tint-strong); transform: scale(1.05); }
+        .back-btn:hover {
+          background: var(--tint-strong);
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
+          transform: scale(1.06);
+        }
 
         .detail-content-wrapper {
           position: relative;
-          padding: 0 40px 60px;
+          padding: 0 40px 60px calc(var(--sidebar-offset, 244px) + 32px);
           margin-top: -150px;
           z-index: 5;
+          transition: padding-left 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+        @media (max-width: 768px) {
+          .back-btn { top: 18px; left: 18px; }
+          .detail-content-wrapper { padding: 0 18px 80px; }
         }
 
         /* ═════════ NEW LAYOUT: hero on top, main + sidebar below ═════════ */
@@ -2209,7 +2213,7 @@ function DetailContent() {
           flex-shrink: 0;
           border-radius: var(--border-radius-md);
           overflow: hidden;
-          border: 1px solid var(--tint-border);
+          border: none;
         }
         .poster-img { width: 100%; height: 100%; object-fit: cover; }
 
@@ -2223,7 +2227,8 @@ function DetailContent() {
           display: inline-flex; align-items: center; gap: 6px;
           background: var(--tint-strong);
           color: var(--accent-text);
-          border: 1px solid var(--tint-border-strong);
+          border: none;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
           padding: 4px 10px;
           border-radius: 9999px;
           font-weight: 700;
@@ -2233,7 +2238,8 @@ function DetailContent() {
         .badge {
           font-size: 12px;
           background: var(--tint);
-          border: 1px solid var(--tint-border);
+          border: none;
+          box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
           padding: 4px 10px;
           border-radius: var(--border-radius-sm);
           color: rgba(255, 255, 255, 0.92);
@@ -2245,14 +2251,14 @@ function DetailContent() {
         .detail-actions { display: flex; align-items: center; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
 
         .watchlist-added {
-          border-color: var(--tint-border-strong) !important;
           color: var(--accent-text) !important;
           background: var(--tint-strong) !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34) !important;
         }
         .watched-active {
-          border-color: #30D158 !important;
           color: #30D158 !important;
-          background: rgba(48, 209, 88, 0.12) !important;
+          background: rgba(48, 209, 88, 0.16) !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34), 0 0 14px rgba(48, 209, 88, 0.22) !important;
         }
 
         .resume-play-box {
@@ -2279,36 +2285,37 @@ function DetailContent() {
         .section-count-badge { font-size: 14px; font-weight: 500; color: rgba(255, 255, 255, 0.6); margin-left: 6px; }
         .section-action-btn {
           background: var(--tint);
-          border: 1px solid var(--tint-border);
+          border: none;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
           color: #fff;
           font-size: 12px;
           font-weight: 600;
-          padding: 5px 12px;
+          padding: 6px 13px;
           border-radius: 20px;
           cursor: pointer;
           transition: var(--transition-smooth);
         }
-        .section-action-btn:hover { background: var(--tint-hover); border-color: var(--tint-border-strong); }
+        .section-action-btn:hover { background: var(--tint-hover); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.34); }
 
         .carousel-nav-arrows { display: flex; align-items: center; gap: 6px; }
         .nav-arrow-btn {
           width: 32px; height: 32px;
           border-radius: 50%;
-          background: rgba(255, 255, 255, 0.12) !important;
+          background: rgba(255, 255, 255, 0.14) !important;
           backdrop-filter: blur(12px) !important;
           -webkit-backdrop-filter: blur(12px) !important;
-          border: 1px solid rgba(255, 255, 255, 0.22) !important;
+          border: none !important;
           color: #ffffff !important;
           display: flex; align-items: center; justify-content: center;
           cursor: pointer;
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25) !important;
+          box-shadow: 0 6px 16px rgba(0, 0, 0, 0.32) !important;
           transition: var(--transition-fast);
         }
         .nav-arrow-btn:hover {
           background: var(--primary) !important;
-          border-color: var(--primary) !important;
+          border: none !important;
           color: #ffffff !important;
-          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35) !important;
+          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4) !important;
         }
 
         .cast-carousel-wrapper, .episodes-carousel-wrapper, .similar-carousel-wrapper {
@@ -2363,7 +2370,8 @@ function DetailContent() {
           display: inline-flex; align-items: center; gap: 6px;
           padding: 5px 12px;
           background: var(--tint-strong);
-          border: 1px solid var(--tint-border-strong);
+          border: none;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.26);
           border-radius: 20px;
           color: var(--accent-text);
           font-size: 11px; font-weight: 800;
@@ -2381,7 +2389,8 @@ function DetailContent() {
           padding: 10px 20px;
           background: var(--tint-strong);
           backdrop-filter: blur(12px);
-          border: 1px solid var(--tint-border-strong);
+          border: none;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.34);
           border-radius: 30px;
           color: #fff;
           font-size: 13.5px; font-weight: 700; letter-spacing: 0.3px;
@@ -2413,14 +2422,15 @@ function DetailContent() {
         .gallery-scroll-btn {
           display: inline-flex; align-items: center; justify-content: center;
           width: 36px; height: 36px;
-          border: 1px solid var(--tint-border);
+          border: none;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
           border-radius: 50%;
           color: #fff;
           background: var(--tint);
           cursor: pointer;
           transition: var(--transition-fast);
         }
-        .gallery-scroll-btn:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+        .gallery-scroll-btn:hover { background: var(--accent); color: var(--on-accent); box-shadow: 0 6px 16px rgba(0, 0, 0, 0.36); }
         .gallery-track {
           display: flex; align-items: center; gap: 14px;
           overflow-x: auto;
@@ -3058,7 +3068,8 @@ function DetailContent() {
           display: inline-flex; align-items: center; gap: 10px;
           background: var(--tint);
           color: #fff;
-          border: 1px solid var(--tint-border);
+          border: none;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
           padding: 8px 16px;
           border-radius: 12px;
           font-size: 13.5px; font-weight: 600;
@@ -3066,7 +3077,7 @@ function DetailContent() {
           transition: var(--transition-smooth);
           outline: none;
         }
-        .season-trigger-btn:hover, .season-trigger-btn.open { border-color: var(--tint-border-strong); background: var(--tint-hover); }
+        .season-trigger-btn:hover, .season-trigger-btn.open { background: var(--tint-hover); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36); }
         .season-chevron { transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1); color: rgba(255, 255, 255, 0.7); }
         .season-chevron.rotated { transform: rotate(180deg); color: var(--accent-text); }
         .season-dropdown-menu {
@@ -3075,9 +3086,9 @@ function DetailContent() {
           background: color-mix(in srgb, var(--accent) 14%, rgba(14, 14, 18, 0.92));
           backdrop-filter: blur(20px);
           -webkit-backdrop-filter: blur(20px);
-          border: 1px solid var(--tint-border-strong);
+          border: none;
           border-radius: var(--border-radius-md);
-          box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5);
+          box-shadow: 0 14px 40px rgba(0, 0, 0, 0.56);
           padding: 6px;
           display: flex; flex-direction: column; gap: 3px;
           z-index: 50;
@@ -3115,21 +3126,20 @@ function DetailContent() {
           gap: 10px; padding: 10px;
           box-sizing: border-box;
           border-radius: 14px;
-          border: 1px solid var(--tint-border);
+          border: none;
           background: var(--tint);
           backdrop-filter: blur(12px);
           -webkit-backdrop-filter: blur(12px);
-          box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
           cursor: pointer;
           text-decoration: none;
           color: inherit;
-          transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+          transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, background 0.25s ease;
         }
         :global(.episode-item-card:hover) {
           transform: translateY(-4px);
           background: var(--tint-hover);
-          border-color: var(--tint-border-strong);
-          box-shadow: 0 10px 28px var(--tint-shadow);
+          box-shadow: 0 12px 30px var(--tint-shadow);
         }
         :global(.episode-item-card.episode-active) {
           border-color: var(--accent);

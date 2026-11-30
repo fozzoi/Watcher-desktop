@@ -214,6 +214,47 @@ export function buildTorrentStreamUrl(
   return `${UTORRENT_LITE_PLAYER_URL}?${params.toString()}`;
 }
 
+export function parseSafeTorrentPlayerUrl(rawUrl: string | null | undefined): string | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'lite.utorrent.com') {
+      return null;
+    }
+    if (!parsed.pathname.startsWith('/player')) {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+export function buildInAppTorrentPlayerHref({
+  streamUrl,
+  title,
+  tmdbId,
+  mediaType,
+  posterPath,
+}: {
+  streamUrl: string;
+  title?: string;
+  tmdbId?: number;
+  mediaType?: string;
+  posterPath?: string | null;
+}): string {
+  const params = new URLSearchParams({
+    id: String(tmdbId && Number.isFinite(tmdbId) && tmdbId > 0 ? tmdbId : 0),
+    type: mediaType === 'tv' ? 'tv' : 'movie',
+    title: title?.trim() || 'Torrent Stream',
+    torrentUrl: streamUrl,
+  });
+  if (posterPath) {
+    params.set('poster', posterPath);
+  }
+  return `/player?${params.toString()}`;
+}
+
 export function getTorrentFileUrl(magnetOrHash: string): string | null {
   const hash = extractInfoHash(magnetOrHash);
   if (!hash) return null;

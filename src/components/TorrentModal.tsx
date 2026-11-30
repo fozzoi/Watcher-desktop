@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   Check,
   Copy,
@@ -18,8 +19,9 @@ import { searchTorrents, TorrentResult } from '@/utils/Scraper';
 import { openExternalUrl } from '@/utils/browser';
 import { isTauriApp } from '@/utils/tauriUpdater';
 import {
-  downloadTorrentFile,
+  buildInAppTorrentPlayerHref,
   buildTorrentStreamUrl,
+  downloadTorrentFile,
   enrichMagnetWithTrackers,
   extractInfoHash,
   extractQualityLabel,
@@ -58,6 +60,27 @@ export default function TorrentModal({
 }: TorrentModalProps) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const inTauri = mounted && isTauriApp();
+  const router = useRouter();
+
+  const handleStreamTorrent = useCallback(
+    (torrent: TorrentResult) => {
+      const streamHref = buildTorrentStreamUrl(torrent.url, torrent.name);
+      if (!streamHref) return;
+      if (typeof document !== 'undefined' && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen?.().catch(() => {});
+      }
+      const targetHref = buildInAppTorrentPlayerHref({
+        streamUrl: streamHref,
+        title: titleText || torrent.name,
+        tmdbId,
+        mediaType,
+        posterPath,
+      });
+      onClose();
+      router.push(targetHref);
+    },
+    [mediaType, onClose, posterPath, router, titleText, tmdbId]
+  );
 
   const [searchInput, setSearchInput] = useState(titleText);
   const [qualityFilter, setQualityFilter] = useState<QualityFilter>('ALL');
@@ -307,8 +330,8 @@ export default function TorrentModal({
                               <button
                                 type="button"
                                 className="btn-secondary t-action-btn"
-                                onClick={() => openExternalUrl(streamHref)}
-                                title="Stream torrent in browser"
+                                onClick={() => handleStreamTorrent(t)}
+                                title="Stream torrent in fullscreen player"
                               >
                                 <Play size={14} />
                                 <span>Stream</span>
@@ -339,16 +362,15 @@ export default function TorrentModal({
                         ) : (
                           <>
                             {streamHref && (
-                              <a
-                                href={streamHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
+                              <button
+                                type="button"
                                 className="btn-primary t-action-btn"
-                                title="Stream torrent in browser"
+                                onClick={() => handleStreamTorrent(t)}
+                                title="Stream torrent in fullscreen player"
                               >
                                 <Play size={14} />
                                 <span>Stream</span>
-                              </a>
+                              </button>
                             )}
 
                             <a

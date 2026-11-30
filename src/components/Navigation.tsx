@@ -346,11 +346,11 @@ export default function Navigation() {
           z-index: 100;
           box-sizing: border-box;
           padding: 16px 10px 14px 10px;
-          border: 1px solid var(--sidebar-border);
-          background: rgba(14, 14, 18, 0.85);
-          backdrop-filter: blur(28px) saturate(180%);
-          -webkit-backdrop-filter: blur(28px) saturate(180%);
-          box-shadow: 0 12px 36px -4px rgba(0, 0, 0, 0.55), 0 4px 14px rgba(0, 0, 0, 0.35);
+          background: rgba(16, 16, 22, 0.44);
+          border: none;
+          backdrop-filter: blur(36px) saturate(190%);
+          -webkit-backdrop-filter: blur(36px) saturate(190%);
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.48), 0 4px 16px rgba(0, 0, 0, 0.24);
           transition: width 0.3s cubic-bezier(0.25, 0.8, 0.25, 1),
                       padding 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
           overflow: hidden;
@@ -358,9 +358,9 @@ export default function Navigation() {
 
         [data-theme="light"] .desktop-sidebar,
         :global([data-theme="light"]) .desktop-sidebar {
-          background: rgba(255, 255, 255, 0.92);
-          border: 1px solid rgba(0, 0, 0, 0.08);
-          box-shadow: 0 12px 36px -4px rgba(0, 0, 0, 0.12), 0 2px 10px rgba(0, 0, 0, 0.05);
+          background: rgba(255, 255, 255, 0.56);
+          border: none;
+          box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.06);
         }
 
         .desktop-sidebar.collapsed {
@@ -371,12 +371,10 @@ export default function Navigation() {
         /* Brand Area */
         .sidebar-brand-wrapper {
           padding: 4px 6px 18px 6px;
-          border-bottom: 1px solid rgba(255, 255, 255, 0.07);
           margin-bottom: 14px;
         }
 
         [data-theme="light"] .sidebar-brand-wrapper {
-          border-bottom-color: rgba(0, 0, 0, 0.06);
         }
 
         .sidebar-brand {
@@ -392,20 +390,19 @@ export default function Navigation() {
           width: 38px;
           height: 38px;
           border-radius: 13px;
-          background: linear-gradient(145deg, rgba(229, 9, 20, 0.2), rgba(229, 9, 20, 0.055));
-          border: 1px solid rgba(229, 9, 20, 0.3);
+          background: linear-gradient(145deg, rgba(229, 9, 20, 0.22), rgba(229, 9, 20, 0.08));
+          border: none;
           display: flex;
           align-items: center;
           justify-content: center;
           flex-shrink: 0;
-          box-shadow: 0 5px 16px rgba(229, 9, 20, 0.16);
-          transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28), 0 4px 14px rgba(229, 9, 20, 0.2);
+          transition: transform 180ms ease, box-shadow 180ms ease;
         }
 
         .sidebar-brand:hover .brand-emblem {
           transform: translateY(-1px);
-          border-color: var(--primary);
-          box-shadow: 0 8px 20px rgba(229, 9, 20, 0.24);
+          box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34), 0 6px 18px rgba(229, 9, 20, 0.28);
         }
 
         .watcher-mark {
@@ -490,7 +487,7 @@ export default function Navigation() {
           font-weight: 600;
           text-decoration: none;
           transition: all 0.2s cubic-bezier(0.25, 0.8, 0.25, 1);
-          border: 1px solid transparent;
+          border: none;
         }
 
         .desktop-sidebar.collapsed .nav-item-btn {
@@ -501,14 +498,14 @@ export default function Navigation() {
         .nav-item-btn:hover {
           color: var(--foreground);
           background: var(--sidebar-hover);
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
         }
 
         .nav-item-btn.active {
           color: #ffffff;
-          background: linear-gradient(135deg, rgba(229, 9, 20, 0.16) 0%, rgba(229, 9, 20, 0.08) 100%);
-          border-color: rgba(229, 9, 20, 0.28);
+          background: linear-gradient(135deg, rgba(229, 9, 20, 0.18) 0%, rgba(229, 9, 20, 0.08) 100%);
           font-weight: 700;
-          box-shadow: 0 4px 14px rgba(229, 9, 20, 0.16);
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24), 0 4px 14px rgba(229, 9, 20, 0.18);
         }
 
         [data-theme="light"] .nav-item-btn,
@@ -526,7 +523,6 @@ export default function Navigation() {
         :global([data-theme="light"]) .nav-item-btn.active {
           color: var(--primary);
           background: rgba(229, 9, 20, 0.08);
-          border-color: rgba(229, 9, 20, 0.22);
         }
 
         .nav-icon-container {
@@ -555,7 +551,6 @@ export default function Navigation() {
           padding: 2px 6px;
           border-radius: 6px;
           background: linear-gradient(135deg, rgba(138, 43, 226, 0.3) 0%, rgba(229, 9, 20, 0.3) 100%);
-          border: 1px solid rgba(138, 43, 226, 0.45);
           color: #d8b4fe;
           letter-spacing: 0.5px;
         }
@@ -563,7 +558,6 @@ export default function Navigation() {
         [data-theme="light"] .nav-badge-pill,
         :global([data-theme="light"]) .nav-badge-pill {
           background: rgba(124, 58, 237, 0.12);
-          border-color: rgba(124, 58, 237, 0.25);
           color: #7c3aed;
         }
 
@@ -573,12 +567,12 @@ export default function Navigation() {
           flex-direction: column;
           gap: 8px;
           padding-top: 12px;
-          border-top: 1px solid rgba(255, 255, 255, 0.07);
+          border-top: none;
           margin-top: 6px;
         }
 
         [data-theme="light"] .sidebar-footer {
-          border-top-color: rgba(0, 0, 0, 0.06);
+          border-top: none;
         }
 
         .user-profile-tile {
@@ -588,7 +582,8 @@ export default function Navigation() {
           padding: 8px 10px;
           border-radius: 12px;
           background: var(--input-bg);
-          border: 1px solid var(--card-border);
+          border: none;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
           text-decoration: none;
           color: inherit;
           transition: var(--transition-fast);
@@ -601,7 +596,7 @@ export default function Navigation() {
 
         .user-profile-tile:hover {
           background: var(--sidebar-hover);
-          border-color: var(--card-hover-border);
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
         }
 
         .avatar-wrapper {
@@ -679,8 +674,9 @@ export default function Navigation() {
           gap: 10px;
           padding: 8px 10px;
           border-radius: 12px;
-          background: rgba(0, 180, 216, 0.08);
-          border: 1px dashed rgba(0, 180, 216, 0.35);
+          background: rgba(0, 180, 216, 0.14);
+          border: none;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
           text-decoration: none;
           color: inherit;
           transition: var(--transition-fast);
@@ -692,8 +688,8 @@ export default function Navigation() {
         }
 
         .cloud-sync-tile:hover {
-          background: rgba(0, 180, 216, 0.16);
-          border-color: rgba(0, 180, 216, 0.6);
+          background: rgba(0, 180, 216, 0.22);
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
         }
 
         .sync-icon-box {
@@ -740,7 +736,8 @@ export default function Navigation() {
           padding: 7px 10px;
           border-radius: 10px;
           background: var(--input-bg);
-          border: 1px solid var(--card-border);
+          border: none;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
           color: var(--foreground-muted);
           cursor: pointer;
           font-size: 12px;
@@ -751,7 +748,7 @@ export default function Navigation() {
         .action-icon-btn:hover {
           background: var(--sidebar-hover);
           color: var(--foreground);
-          border-color: var(--card-hover-border);
+          box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
         }
 
         .btn-label-text {
@@ -862,9 +859,11 @@ export default function Navigation() {
         :global(html[data-theme="light"].is-ambient-page) .desktop-sidebar,
         :global(:root[style*="--page-ambient-bg"]) .desktop-sidebar,
         :global(:root[data-theme="light"][style*="--page-ambient-bg"]) .desktop-sidebar {
-          background: color-mix(in srgb, var(--page-ambient-bg) 88%, rgba(12, 12, 16, 0.94)) !important;
-          border-color: color-mix(in srgb, var(--page-ambient-accent, #ffffff) 25%, rgba(255, 255, 255, 0.12)) !important;
-          box-shadow: 0 12px 40px -4px rgba(0, 0, 0, 0.55), 0 4px 14px rgba(0, 0, 0, 0.35) !important;
+          background: color-mix(in srgb, var(--page-ambient-bg, #181a24) 56%, rgba(255, 255, 255, 0.14)) !important;
+          border: none !important;
+          backdrop-filter: blur(38px) saturate(210%) !important;
+          -webkit-backdrop-filter: blur(38px) saturate(210%) !important;
+          box-shadow: 0 20px 52px rgba(0, 0, 0, 0.42), 0 4px 16px rgba(0, 0, 0, 0.22) !important;
           color-scheme: dark !important;
         }
 
@@ -877,9 +876,9 @@ export default function Navigation() {
         :global(html[data-theme="light"].is-ambient-page) .mobile-bottom-dock,
         :global(:root[style*="--page-ambient-bg"]) .mobile-bottom-dock,
         :global(:root[data-theme="light"][style*="--page-ambient-bg"]) .mobile-bottom-dock {
-          background: color-mix(in srgb, var(--page-ambient-bg) 90%, rgba(12, 12, 16, 0.96)) !important;
-          border-top: 1px solid color-mix(in srgb, var(--page-ambient-accent, #ffffff) 25%, rgba(255, 255, 255, 0.14)) !important;
-          box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.4) !important;
+          background: color-mix(in srgb, var(--page-ambient-bg, #181a24) 64%, rgba(255, 255, 255, 0.16)) !important;
+          border: none !important;
+          box-shadow: 0 12px 36px rgba(0, 0, 0, 0.36) !important;
           color-scheme: dark !important;
         }
 
@@ -1076,8 +1075,9 @@ export default function Navigation() {
         :global(html[data-theme="light"].is-ambient-page) .action-icon-btn,
         :global(:root[style*="--page-ambient-bg"]) .action-icon-btn,
         :global(:root[data-theme="light"][style*="--page-ambient-bg"]) .action-icon-btn {
-          background: rgba(255, 255, 255, 0.08) !important;
-          border: 1px solid rgba(255, 255, 255, 0.15) !important;
+          background: rgba(255, 255, 255, 0.1) !important;
+          border: none !important;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28) !important;
           color: rgba(255, 255, 255, 0.9) !important;
         }
 
@@ -1090,16 +1090,18 @@ export default function Navigation() {
         :global(html[data-theme="light"].is-ambient-page) .action-icon-btn:hover,
         :global(:root[style*="--page-ambient-bg"]) .action-icon-btn:hover,
         :global(:root[data-theme="light"][style*="--page-ambient-bg"]) .action-icon-btn:hover {
-          background: rgba(255, 255, 255, 0.16) !important;
-          border-color: rgba(255, 255, 255, 0.28) !important;
+          background: rgba(255, 255, 255, 0.18) !important;
+          border: none !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36) !important;
           color: #ffffff !important;
         }
 
         :root[style*="--page-ambient-bg"] .user-profile-tile,
         html.is-ambient-page .user-profile-tile,
         body.is-ambient-page .user-profile-tile {
-          background: rgba(255, 255, 255, 0.08) !important;
-          border: 1px solid rgba(255, 255, 255, 0.14) !important;
+          background: rgba(255, 255, 255, 0.1) !important;
+          border: none !important;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28) !important;
           color: #ffffff !important;
         }
 
@@ -1118,8 +1120,9 @@ export default function Navigation() {
         :root[style*="--page-ambient-bg"] .cloud-sync-tile,
         html.is-ambient-page .cloud-sync-tile,
         body.is-ambient-page .cloud-sync-tile {
-          background: rgba(0, 180, 216, 0.12) !important;
-          border: 1px dashed rgba(0, 180, 216, 0.4) !important;
+          background: rgba(0, 180, 216, 0.16) !important;
+          border: none !important;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28) !important;
         }
 
         :root[style*="--page-ambient-bg"] .sync-title,
@@ -1136,18 +1139,18 @@ export default function Navigation() {
 
         .desktop-sidebar {
           background: var(--sidebar-bg);
-          border-color: var(--sidebar-border);
+          border: none;
           border-radius: 22px;
-          box-shadow: 0 16px 48px -16px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.18);
-          backdrop-filter: blur(32px) saturate(180%);
-          -webkit-backdrop-filter: blur(32px) saturate(180%);
+          box-shadow: 0 20px 52px -12px rgba(0, 0, 0, 0.56), 0 4px 14px rgba(0, 0, 0, 0.24);
+          backdrop-filter: blur(36px) saturate(190%);
+          -webkit-backdrop-filter: blur(36px) saturate(190%);
         }
 
         [data-theme="light"] .desktop-sidebar,
         :global([data-theme="light"]) .desktop-sidebar {
           background: var(--sidebar-bg);
-          border-color: var(--sidebar-border);
-          box-shadow: 0 16px 48px -16px rgba(20, 25, 40, 0.16), 0 2px 8px rgba(20, 25, 40, 0.05);
+          border: none;
+          box-shadow: 0 20px 52px -12px rgba(20, 25, 40, 0.16), 0 4px 14px rgba(20, 25, 40, 0.06);
         }
 
         .sidebar-brand-wrapper {
@@ -1175,9 +1178,9 @@ export default function Navigation() {
 
         .nav-item-btn.active {
           position: relative;
-          border-color: transparent;
-          background: color-mix(in srgb, var(--primary) 12%, transparent);
-          box-shadow: none;
+          border: none;
+          background: color-mix(in srgb, var(--primary) 16%, transparent);
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22), 0 4px 12px rgba(229, 9, 20, 0.14);
         }
 
         .nav-item-btn.active::before {
@@ -1222,19 +1225,19 @@ export default function Navigation() {
             width: auto;
             height: 64px;
             padding: 5px 6px;
-            border: 1px solid var(--sidebar-border);
+            border: none;
             border-radius: 20px;
-            background: rgba(18, 18, 24, 0.76);
-            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-            backdrop-filter: blur(32px) saturate(180%);
-            -webkit-backdrop-filter: blur(32px) saturate(180%);
+            background: rgba(18, 18, 24, 0.66);
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.36);
+            backdrop-filter: blur(32px) saturate(190%);
+            -webkit-backdrop-filter: blur(32px) saturate(190%);
           }
 
           [data-theme="light"] .mobile-bottom-dock,
           :global([data-theme="light"]) .mobile-bottom-dock {
-            background: rgba(250, 250, 252, 0.78);
-            border-color: rgba(0, 0, 0, 0.09);
-            box-shadow: 0 12px 36px rgba(20, 25, 40, 0.13), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+            background: rgba(250, 250, 252, 0.72);
+            border: none;
+            box-shadow: 0 12px 36px rgba(20, 25, 40, 0.15);
           }
 
           .dock-tab-btn {

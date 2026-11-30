@@ -15,7 +15,8 @@ import {
   Volume2, 
   VolumeX, 
   RefreshCw,
-  ChevronDown
+  ChevronDown,
+  ExternalLink
 } from 'lucide-react';
 import Hls from 'hls.js';
 import { flushPendingCloudProgressSync, getProgress, saveProgress } from '@/utils/progress';
@@ -24,6 +25,8 @@ import type { PlayerServer } from '@/utils/playerPreferences';
 import { findAdjacentEpisode, type SeasonEpisodeCount } from '@/utils/playerEpisodes';
 import { getMediaDetails } from '@/utils/tmdb';
 import { AsyncStorage } from '@/utils/storage';
+import { parseSafeTorrentPlayerUrl } from '@/utils/torrentManager';
+import { openExternalUrl } from '@/utils/browser';
 
 type StreamServer = PlayerServer;
 
@@ -39,8 +42,11 @@ function PlayerContent() {
   const seasonStr = searchParams.get('season');
   const episodeStr = searchParams.get('episode');
   const posterParam = searchParams.get('poster') || '';
+  const safeTorrentUrl = parseSafeTorrentPlayerUrl(searchParams.get('torrentUrl'));
+  const isTorrentMode = Boolean(safeTorrentUrl);
 
   const tmdbId = Number(idStr);
+  const hasTmdbId = Number.isFinite(tmdbId) && tmdbId > 0;
   const isTv = typeStr === 'tv';
   const season = seasonStr ? Number(seasonStr) : 1;
   const episode = episodeStr ? Number(episodeStr) : 1;
@@ -117,6 +123,7 @@ function PlayerContent() {
   }, [episodeKey]);
 
   useEffect(() => {
+    if (!hasTmdbId || isTorrentMode) return;
     let isMounted = true;
     getProgress(tmdbId, typeStr as 'movie' | 'tv', season, episode)
       .then((progress) => {
@@ -126,7 +133,7 @@ function PlayerContent() {
       .catch((error) => console.error('Failed to load episode playback progress:', error));
 
     return () => { isMounted = false; };
-  }, [tmdbId, typeStr, season, episode, updatePlaybackProgress]);
+  }, [hasTmdbId, isTorrentMode, tmdbId, typeStr, season, episode, updatePlaybackProgress]);
 
   useEffect(() => {
     if (!streamData || streamData.is_m3u8) return;
@@ -219,7 +226,7 @@ function PlayerContent() {
 
   // Record initial watch session on mount only if this item/episode has no saved progress yet
   useEffect(() => {
-    if (!tmdbId || !serverPreferenceLoaded) return;
+    if (!hasTmdbId || !serverPreferenceLoaded || isTorrentMode) return;
     let cancelled = false;
     void getProgress(tmdbId, typeStr as 'movie' | 'tv', season, episode).then((existing) => {
       if (cancelled || existing) return;
@@ -237,11 +244,11 @@ function PlayerContent() {
       });
     });
     return () => { cancelled = true; };
-  }, [tmdbId, typeStr, titleStr, posterPath, season, episode, serverPreferenceLoaded]);
+  }, [hasTmdbId, tmdbId, typeStr, titleStr, posterPath, season, episode, serverPreferenceLoaded, isTorrentMode]);
 
   // Fetch or construct stream URL based on active server
   useEffect(() => {
-    if (!tmdbId || !serverPreferenceLoaded) return;
+    if (safeTorrentUrl || !hasTmdbId || !serverPreferenceLoaded) return;
     
     let isMounted = true;
     const loadStream = async () => {
@@ -340,7 +347,14 @@ function PlayerContent() {
         hlsRef.current.destroy();
       }
     };
-  }, [tmdbId, typeStr, season, episode, titleStr, activeServer, isTv, serverPreferenceLoaded]);
+  }, [tmdbId, hasTmdbId, safeTorrentUrl, typeStr, season, episode, titleStr, activeServer, isTv, serverPreferenceLoaded]);
+
+  const effectiveStreamData = safeTorrentUrl
+    ? { is_m3u8: false, stream_url: safeTorrentUrl }
+    : streamData;
+  const effectiveLoading = isTorrentMode ? false : loading;
+  const effectiveError = isTorrentMode ? null : error;
+  const effectiveProviderName = isTorrentMode ? "Torrent Stream" : activeProviderName;
 
   // Configure HLS.js player when direct HLS stream is resolved
   useEffect(() => {
@@ -536,7 +550,7 @@ function PlayerContent() {
           updatePlaybackProgress(pos, dur || lastDurationRef.current);
         }
 
-        if (dur > 0 && (pos > 0 || ended)) {
+        if (hasTmdbId && dur > 0 && (pos > 0 || ended)) {
           const isDone = ended || pos / dur >= 0.9 || (dur - pos <= 60 && pos >= 30);
           saveProgress({
             tmdbId,
@@ -555,9 +569,10 @@ function PlayerContent() {
     };
     window.addEventListener('message', handleWindowMessage);
     return () => window.removeEventListener('message', handleWindowMessage);
-  }, [tmdbId, typeStr, season, episode, titleStr, posterPath, isTv, nextEpisode, updatePlaybackProgress]);
+  }, [hasTmdbId, tmdbId, typeStr, season, episode, titleStr, posterPath, isTv, nextEpisode, updatePlaybackProgress]);
 
   const flushProgress = useCallback(async () => {
+    if (!hasTmdbId || isTorrentMode) return;
     const videoPos = videoRef.current?.currentTime;
     const videoDur = videoRef.current?.duration;
 
@@ -610,7 +625,7 @@ function PlayerContent() {
 
     // Flush throttled progress and outbox to cloud sync server immediately
     await flushPendingCloudProgressSync();
-  }, [tmdbId, typeStr, titleStr, posterPath, season, episode, isTv]);
+  }, [hasTmdbId, isTorrentMode, tmdbId, typeStr, titleStr, posterPath, season, episode, isTv]);
 
   // Window unload / pagehide listeners to flush progress on browser/Tauri navigation
   useEffect(() => {
@@ -628,7 +643,14 @@ function PlayerContent() {
 
   const handleExit = async () => {
     await flushProgress();
-    router.replace(`/detail?id=${tmdbId}&type=${typeStr}`);
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      await document.exitFullscreen().catch(() => {});
+    }
+    if (hasTmdbId) {
+      router.replace(`/detail?id=${tmdbId}&type=${typeStr}`);
+    } else {
+      router.back();
+    }
   };
 
   const toggleFullscreen = async () => {
@@ -689,68 +711,86 @@ function PlayerContent() {
             <span>Back</span>
           </button>
 
-          {/* Server Switcher Dropdown */}
-          <div className="server-switcher-container">
-            <button 
-              className="server-trigger-btn"
-              onClick={() => setIsServerMenuOpen(!isServerMenuOpen)}
-              title="Switch streaming server"
-            >
+          {/* Server Switcher Dropdown or Torrent Stream Badge */}
+          {isTorrentMode ? (
+            <div className="server-trigger-btn" style={{ cursor: 'default' }}>
               <Server size={14} />
-              <span>{activeProviderName}</span>
-              <ChevronDown size={14} />
-            </button>
+              <span>Torrent Stream</span>
+            </div>
+          ) : (
+            <div className="server-switcher-container">
+              <button 
+                className="server-trigger-btn"
+                onClick={() => setIsServerMenuOpen(!isServerMenuOpen)}
+                title="Switch streaming server"
+              >
+                <Server size={14} />
+                <span>{activeProviderName}</span>
+                <ChevronDown size={14} />
+              </button>
 
-            {isServerMenuOpen && (
-              <div className="server-dropdown glass-premium">
-                <button 
-                  className={activeServer === 'vidy' ? 'active' : ''}
-                  onClick={() => selectServer('vidy')}
-                >
-                  <span className="server-name">Vidy.st</span>
-                  <span className="server-badge">Fast &amp; Clean</span>
-                </button>
-                <button 
-                  className={activeServer === 'vidlink' ? 'active' : ''}
-                  onClick={() => selectServer('vidlink')}
-                >
-                  <span className="server-name">VidLink Cloud</span>
-                  <span className="server-badge">Ultra HD</span>
-                </button>
-                <button 
-                  className={activeServer === 'vidsrc' ? 'active' : ''}
-                  onClick={() => selectServer('vidsrc')}
-                >
-                  <span className="server-name">VidSrc Cloud</span>
-                </button>
-                <button 
-                  className={activeServer === 'autoembed' ? 'active' : ''}
-                  onClick={() => selectServer('autoembed')}
-                >
-                  <span className="server-name">AutoEmbed</span>
-                </button>
-                <button 
-                  className={activeServer === 'multiembed' ? 'active' : ''}
-                  onClick={() => selectServer('multiembed')}
-                >
-                  <span className="server-name">MultiEmbed</span>
-                </button>
-                <button 
-                  className={activeServer === 'twoembed' ? 'active' : ''}
-                  onClick={() => selectServer('twoembed')}
-                >
-                  <span className="server-name">2Embed Player</span>
-                </button>
-              </div>
-            )}
-          </div>
+              {isServerMenuOpen && (
+                <div className="server-dropdown glass-premium">
+                  <button 
+                    className={activeServer === 'vidy' ? 'active' : ''}
+                    onClick={() => selectServer('vidy')}
+                  >
+                    <span className="server-name">Vidy.st</span>
+                    <span className="server-badge">Fast &amp; Clean</span>
+                  </button>
+                  <button 
+                    className={activeServer === 'vidlink' ? 'active' : ''}
+                    onClick={() => selectServer('vidlink')}
+                  >
+                    <span className="server-name">VidLink Cloud</span>
+                    <span className="server-badge">Ultra HD</span>
+                  </button>
+                  <button 
+                    className={activeServer === 'vidsrc' ? 'active' : ''}
+                    onClick={() => selectServer('vidsrc')}
+                  >
+                    <span className="server-name">VidSrc Cloud</span>
+                  </button>
+                  <button 
+                    className={activeServer === 'autoembed' ? 'active' : ''}
+                    onClick={() => selectServer('autoembed')}
+                  >
+                    <span className="server-name">AutoEmbed</span>
+                  </button>
+                  <button 
+                    className={activeServer === 'multiembed' ? 'active' : ''}
+                    onClick={() => selectServer('multiembed')}
+                  >
+                    <span className="server-name">MultiEmbed</span>
+                  </button>
+                  <button 
+                    className={activeServer === 'twoembed' ? 'active' : ''}
+                    onClick={() => selectServer('twoembed')}
+                  >
+                    <span className="server-name">2Embed Player</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="header-right-actions">
           <div className="media-info">
             <h3>{titleStr}</h3>
-            {isTv && <span>Season {season}, Episode {episode}</span>}
+            {isTv && !isTorrentMode && <span>Season {season}, Episode {episode}</span>}
           </div>
+          {isTorrentMode && safeTorrentUrl && (
+            <button
+              type="button"
+              className="fullscreen-btn"
+              onClick={() => { void openExternalUrl(safeTorrentUrl); }}
+              aria-label="Open stream in external browser"
+              title="Open stream in external browser"
+            >
+              <ExternalLink size={16} />
+            </button>
+          )}
           <button
             type="button"
             className="fullscreen-btn"
@@ -766,16 +806,16 @@ function PlayerContent() {
 
       {/* Main player box */}
       <div className="video-player-frame">
-        {loading ? (
+        {effectiveLoading ? (
           <div className="status-overlay">
             <Loader className="spinner" size={44} />
-            <p>Connecting to {activeProviderName}...</p>
+            <p>Connecting to {effectiveProviderName}...</p>
           </div>
-        ) : error ? (
+        ) : effectiveError ? (
           <div className="status-overlay error">
             <AlertTriangle className="error-icon" size={48} />
             <h3>Playback Connection Failed</h3>
-            <p>{error}</p>
+            <p>{effectiveError}</p>
             <div className="error-actions">
               <button className="btn-secondary" onClick={() => selectServer('vidsrc')}>
                 Try VidSrc
@@ -797,8 +837,8 @@ function PlayerContent() {
               </button>
             </div>
           </div>
-        ) : streamData ? (
-          streamData.is_m3u8 ? (
+        ) : effectiveStreamData ? (
+          effectiveStreamData.is_m3u8 ? (
             <video 
               ref={videoRef}
               className="html5-video-player"
@@ -809,10 +849,11 @@ function PlayerContent() {
             />
           ) : (
             <iframe 
-              src={streamData.stream_url} 
+              src={effectiveStreamData.stream_url} 
               className="iframe-video-player"
               referrerPolicy="origin"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              allowFullScreen
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; fullscreen; gyroscope; picture-in-picture; web-share"
             />
           )
         ) : null}

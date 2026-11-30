@@ -18,10 +18,7 @@
         "minWidth": 800,
         "minHeight": 600,
         "resizable": true,
-        "fullscreen": false,
-        "rememberState": true,
-        "rememberSize": true,
-        "rememberPosition": true
+        "fullscreen": false
       }
     ],
     "security": {

@@ -52,7 +52,7 @@ export function ExplorePosterCard({
   return (
     <article className={layout === "grid" ? "group w-full max-w-[180px]" : "group w-[148px] shrink-0 sm:w-[170px]"}>
       <div className="relative rounded-2xl transition duration-300 group-hover:-translate-y-1">
-        <div className="relative aspect-[2/3] overflow-hidden rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] shadow-[0_8px_20px_rgba(0,0,0,0.24)] transition duration-300 group-hover:border-[var(--card-hover-border)] group-hover:shadow-[0_16px_34px_rgba(0,0,0,0.34)]">
+        <div className="relative aspect-[2/3] overflow-hidden rounded-2xl bg-[var(--card-bg)] shadow-[0_8px_20px_rgba(0,0,0,0.24)] transition duration-300 group-hover:shadow-[0_16px_34px_rgba(0,0,0,0.34)]">
           <Link href={buildDetailUrl(item)} aria-label={`View ${title}`} className="absolute inset-0">
             <img
               src={getImageUrl(item.poster_path, "w342")}
@@ -77,7 +77,7 @@ export function ExplorePosterCard({
             aria-label={saved ? `Remove ${title} from watchlist` : `Add ${title} to watchlist`}
             title={saved ? "In your watchlist" : "Add to watchlist"}
             onClick={() => onToggle(item)}
-            className={`absolute right-2.5 top-2.5 inline-flex size-9 items-center justify-center rounded-full border border-white/20 backdrop-blur-md transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${saved ? "bg-[var(--primary)] text-white" : "bg-black/65 text-white hover:bg-[var(--primary)]"}`}
+            className={`absolute right-2.5 top-2.5 inline-flex size-9 items-center justify-center rounded-full shadow-[0_4px_14px_rgba(0,0,0,0.45)] backdrop-blur-md transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${saved ? "bg-[var(--primary)] text-white" : "bg-black/65 text-white hover:bg-[var(--primary)]"}`}
           >
             {saved ? <Check size={17} /> : <Heart size={17} />}
           </button>
@@ -118,9 +118,9 @@ export function ExploreCatalogRow({
           <Link href={`/view-all?title=${encodeURIComponent(row.title)}&type=${encodeURIComponent(row.type)}`} className="inline-flex items-center gap-1 rounded-sm text-xs font-semibold text-[var(--foreground-muted)] transition hover:text-[var(--primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)] sm:text-sm">
             View all <ArrowRight size={14} />
           </Link>
-          <div className="flex gap-1">
-            <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${row.title} left`} className="inline-flex size-8 items-center justify-center rounded-full border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--foreground-muted)] transition hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"><ChevronLeft size={17} /></button>
-            <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${row.title} right`} className="inline-flex size-8 items-center justify-center rounded-full border border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--foreground-muted)] transition hover:border-[var(--primary)] hover:text-[var(--foreground)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"><ChevronRight size={17} /></button>
+          <div className="flex gap-1.5">
+            <button type="button" onClick={() => scroll(-1)} aria-label={`Scroll ${row.title} left`} className="inline-flex size-8 items-center justify-center rounded-full bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_4px_12px_var(--shadow-color)] transition hover:bg-[var(--primary)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"><ChevronLeft size={17} /></button>
+            <button type="button" onClick={() => scroll(1)} aria-label={`Scroll ${row.title} right`} className="inline-flex size-8 items-center justify-center rounded-full bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_4px_12px_var(--shadow-color)] transition hover:bg-[var(--primary)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)]"><ChevronRight size={17} /></button>
           </div>
         </div>
       </div>
@@ -153,7 +153,7 @@ export function ExploreGenrePicker({
           type="button"
           onClick={() => onSelect(genre.id)}
           aria-pressed={selectedGenre === genre.id}
-          className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${selectedGenre === genre.id ? "border-[var(--primary)] bg-[var(--primary)] text-white shadow-[0_5px_16px_var(--primary-glow)]" : "border-[var(--card-border)] bg-[var(--card-bg)] text-[var(--foreground-muted)] hover:border-[var(--primary)] hover:text-[var(--foreground)]"}`}
+          className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${selectedGenre === genre.id ? "bg-[var(--primary)] text-white shadow-[0_6px_18px_var(--primary-glow)]" : "bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_3px_10px_var(--shadow-color)] hover:text-[var(--foreground)] hover:shadow-[0_6px_16px_var(--shadow-color)]"}`}
         >
           {genre.name}
         </button>
@@ -197,7 +197,7 @@ export function ExploreHero({
 
   return (
     <section
-      className="group relative isolate mb-6 min-h-[300px] overflow-hidden rounded-[24px] border border-white/10 bg-[#17171b] sm:min-h-[350px] lg:min-h-[380px]"
+      className="group relative isolate mb-6 min-h-[300px] overflow-hidden rounded-[24px] bg-[#17171b] shadow-[0_18px_44px_rgba(0,0,0,0.45)] sm:min-h-[350px] lg:min-h-[380px]"
       role="region"
       aria-label="Featured titles"
       aria-roledescription="carousel"
@@ -237,8 +237,8 @@ export function ExploreHero({
           {item.vote_average > 0 && <><span aria-hidden="true">·</span><span className="inline-flex items-center gap-1"><Star size={14} fill="#fbbf24" stroke="#fbbf24" />{item.vote_average.toFixed(1)}</span></>}
         </div>
         <div className="mt-5 flex flex-wrap gap-3">
-          <Link href={buildDetailUrl(item)} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 text-sm font-bold text-black transition hover:bg-white/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><CirclePlay size={18} /> Explore title</Link>
-          <button type="button" onClick={() => onToggle(item)} className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/20 bg-black/25 px-5 text-sm font-bold text-white backdrop-blur transition hover:bg-white/15 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{saved ? <Check size={17} /> : <BookmarkPlus size={17} />}{saved ? "In watchlist" : "Add to watchlist"}</button>
+          <Link href={buildDetailUrl(item)} className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 text-sm font-bold text-black shadow-[0_6px_20px_rgba(0,0,0,0.35)] transition hover:bg-white/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"><CirclePlay size={18} /> Explore title</Link>
+          <button type="button" onClick={() => onToggle(item)} className="inline-flex h-11 items-center gap-2 rounded-xl bg-black/35 px-5 text-sm font-bold text-white shadow-[0_6px_20px_rgba(0,0,0,0.35)] backdrop-blur transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">{saved ? <Check size={17} /> : <BookmarkPlus size={17} />}{saved ? "In watchlist" : "Add to watchlist"}</button>
         </div>
       </div>
       {slideCount > 1 && (
@@ -248,7 +248,7 @@ export function ExploreHero({
               type="button"
               onClick={() => changeSlide(-1)}
               aria-label="Previous featured title"
-              className="inline-flex size-9 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur transition hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="inline-flex size-9 items-center justify-center rounded-full bg-black/45 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] backdrop-blur transition hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <ChevronLeft size={18} />
             </button>
@@ -256,7 +256,7 @@ export function ExploreHero({
               type="button"
               onClick={() => changeSlide(1)}
               aria-label="Next featured title"
-              className="inline-flex size-9 items-center justify-center rounded-full border border-white/20 bg-black/45 text-white backdrop-blur transition hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              className="inline-flex size-9 items-center justify-center rounded-full bg-black/45 text-white shadow-[0_4px_14px_rgba(0,0,0,0.4)] backdrop-blur transition hover:bg-black/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
             >
               <ChevronRight size={18} />
             </button>
