@@ -4,6 +4,7 @@
 
 export interface UpdateInfo {
   available: boolean;
+  currentVersion?: string;
   version?: string;
   date?: string;
   body?: string;
@@ -20,6 +21,19 @@ export interface UpdateResult {
  */
 export function isTauriApp(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+/**
+ * Return the bundled Tauri application version (e.g. "3.0.44") or null outside desktop.
+ */
+export async function getDesktopAppVersion(): Promise<string | null> {
+  if (!isTauriApp()) return null;
+  try {
+    const { getVersion } = await import('@tauri-apps/api/app');
+    return await getVersion();
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -43,20 +57,23 @@ export async function checkForUpdate(): Promise<UpdateResult> {
       success: true,
       info: {
         available: true,
+        currentVersion: update.currentVersion,
         version: update.version,
         date: update.date ?? undefined,
         body: update.body ?? undefined,
       },
     };
-  } catch (err: any) {
-    console.error('[TauriUpdater] Check failed:', err?.message || err);
-    return { success: false, error: err?.message || 'Update check failed' };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err || 'Update check failed');
+    console.error('[TauriUpdater] Check failed:', msg);
+    return { success: false, error: msg || 'Update check failed' };
   }
 }
 
 /**
  * Download and install the latest update.
- * Returns only when the installer is ready (passive install on Windows).
+ * On Windows, launches the signed installer in passive mode and exits automatically.
+ * On macOS/Linux, writes the updated binary and expects an app restart.
  */
 export async function downloadAndInstallUpdate(
   onProgress?: (downloaded: number, total: number | null) => void
@@ -69,7 +86,7 @@ export async function downloadAndInstallUpdate(
     const { check } = await import('@tauri-apps/plugin-updater');
     const update = await check();
 
-    if (!update?.available) {
+    if (!update) {
       return { success: false, error: 'No update available' };
     }
 
@@ -82,12 +99,15 @@ export async function downloadAndInstallUpdate(
       } else if (event.event === 'Progress') {
         downloaded += event.data.chunkLength;
         onProgress?.(downloaded, total);
+      } else if (event.event === 'Finished') {
+        onProgress?.(total ?? downloaded, total ?? (downloaded || 1));
       }
     });
 
     return { success: true };
-  } catch (err: any) {
-    console.error('[TauriUpdater] Install failed:', err?.message || err);
-    return { success: false, error: err?.message || 'Update installation failed' };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err || 'Update installation failed');
+    console.error('[TauriUpdater] Install failed:', msg);
+    return { success: false, error: msg || 'Update installation failed' };
   }
 }

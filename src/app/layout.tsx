@@ -4,6 +4,7 @@ import Navigation from "@/components/Navigation";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider } from "@/context/AuthContext";
 import StartupLoader from "@/components/StartupLoader";
+import TauriUpdatePrompt from "@/components/TauriUpdatePrompt";
 import { Analytics } from "@vercel/analytics/next"
 
 const websiteStructuredData = {
@@ -118,6 +119,7 @@ export default function RootLayout({
         <ThemeProvider>
           <AuthProvider>
             <StartupLoader />
+            <TauriUpdatePrompt />
             <div className="layout-container">
               <Navigation />
               <main className="main-content">

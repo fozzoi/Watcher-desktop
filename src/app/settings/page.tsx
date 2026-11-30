@@ -59,7 +59,7 @@ import {
   PlayerPreferences,
   PlayerQuality
 } from '@/utils/playerPreferences';
-import { checkForUpdate, downloadAndInstallUpdate, isTauriApp, UpdateInfo } from '@/utils/tauriUpdater';
+import { checkForUpdate, downloadAndInstallUpdate, getDesktopAppVersion, isTauriApp, UpdateInfo } from '@/utils/tauriUpdater';
 import { syncManager } from '@/utils/syncManager';
 
 export default function SettingsPage() {
@@ -116,16 +116,26 @@ export default function SettingsPage() {
   };
 
   // Tauri Updater State
+  const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [isInstallingUpdate, setIsInstallingUpdate] = useState(false);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateDownloadProgress, setUpdateDownloadProgress] = useState(0);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [updateInstallMessage, setUpdateInstallMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isTauriApp()) return;
+    getDesktopAppVersion().then((ver) => {
+      if (ver) setDesktopVersion(ver);
+    });
+  }, []);
 
   const handleCheckUpdate = async () => {
     setIsCheckingUpdate(true);
     setUpdateInfo(null);
     setUpdateError(null);
+    setUpdateInstallMessage(null);
     const result = await checkForUpdate();
     setIsCheckingUpdate(false);
     if (result.success) {
@@ -138,10 +148,19 @@ export default function SettingsPage() {
   const handleInstallUpdate = async () => {
     setIsInstallingUpdate(true);
     setUpdateDownloadProgress(0);
-    await downloadAndInstallUpdate((downloaded, total) => {
-      if (total) setUpdateDownloadProgress(Math.round((downloaded / total) * 100));
+    setUpdateError(null);
+    setUpdateInstallMessage(null);
+    const result = await downloadAndInstallUpdate((downloaded, total) => {
+      if (total && total > 0) {
+        setUpdateDownloadProgress(Math.min(100, Math.round((downloaded / total) * 100)));
+      }
     });
     setIsInstallingUpdate(false);
+    if (!result.success) {
+      setUpdateError(result.error ?? 'Update installation failed');
+      return;
+    }
+    setUpdateInstallMessage('Update installed! Restart Watcher to apply the new version.');
   };
 
   const handleManualSync = async () => {
@@ -898,15 +917,15 @@ export default function SettingsPage() {
         </section>
 
         {/* App Updates — only shown in Tauri desktop */}
-        {isTauriApp() && (
+        {mounted && isTauriApp() && (
           <section className="settings-section glass">
             <div className="section-header">
               <RotateCcw className="sec-icon" size={18} style={{ color: '#34C759' }} />
-              <h2>App Updates</h2>
+              <h2>App Updates{desktopVersion ? ` (v${desktopVersion})` : ''}</h2>
             </div>
             <div className="section-body">
               <p className="description">
-                Watcher checks GitHub Releases for signed updates. Updates are downloaded and installed seamlessly in the background.
+                Watcher checks GitHub Releases for signed desktop builds. Updates are downloaded and installed seamlessly.
               </p>
 
               {updateInfo?.available ? (
@@ -932,6 +951,12 @@ export default function SettingsPage() {
                   <CheckCircle2 size={16} /> You're on the latest version!
                 </div>
               ) : null}
+
+              {updateInstallMessage && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#34C759', fontSize: '13px', marginBottom: '12px' }}>
+                  <CheckCircle2 size={16} /> {updateInstallMessage}
+                </div>
+              )}
 
               {updateError && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#ff6b6b', fontSize: '13px', marginBottom: '12px' }}>
