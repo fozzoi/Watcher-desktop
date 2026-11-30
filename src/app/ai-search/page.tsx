@@ -29,6 +29,7 @@ import {
 } from '@/utils/chatStorage';
 import { getUserPreferences } from '@/utils/userPreferences';
 import { AsyncStorage } from '@/utils/storage';
+import '@/utils/syncManager';
 import { Split } from 'loading-dev';
 
 interface ChatMessage {
@@ -69,21 +70,49 @@ export default function AiChatPage() {
   const [showPromptsStrip, setShowPromptsStrip] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesListRef = useRef<HTMLDivElement>(null);
   const chatFeedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const shouldStickToBottomRef = useRef(true);
 
-  // Auto scroll to bottom smoothly
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior, block: 'end' });
-    } else if (chatFeedRef.current) {
-      chatFeedRef.current.scrollTop = chatFeedRef.current.scrollHeight;
-    }
+  const isFeedNearBottom = useCallback((feed: HTMLDivElement) => {
+    return feed.scrollHeight - feed.scrollTop - feed.clientHeight < 120;
+  }, []);
+
+  // Scroll the feed container directly so input focus and fixed ancestors never hijack scroll
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth', force = false) => {
+    const feed = chatFeedRef.current;
+    if (!feed) return;
+    if (!force && !shouldStickToBottomRef.current) return;
+    const performScroll = () => {
+      const target = Math.max(0, feed.scrollHeight - feed.clientHeight);
+      feed.scrollTo({ top: target, behavior });
+    };
+    requestAnimationFrame(() => {
+      performScroll();
+      requestAnimationFrame(performScroll);
+    });
   }, []);
 
   useEffect(() => {
     scrollToBottom('smooth');
   }, [messages, loading, scrollToBottom]);
+
+  // Keep bottom pinned as async posters, tables, or markdown cards resize the message list
+  useEffect(() => {
+    const listEl = messagesListRef.current;
+    if (!listEl || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (shouldStickToBottomRef.current) {
+        const feed = chatFeedRef.current;
+        if (feed) {
+          feed.scrollTop = feed.scrollHeight;
+        }
+      }
+    });
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  }, [messages.length, activeConvoId]);
 
   // Viewport resize & virtual keyboard listener to ensure chat stays anchored
   useEffect(() => {
@@ -117,11 +146,27 @@ export default function AiChatPage() {
       if (convos.length > 0) {
         setActiveConvoId(convos[0].id);
         setMessages(convos[0].messages as ChatMessage[]);
+        shouldStickToBottomRef.current = true;
       } else {
         startNewConversation();
       }
     };
-    init();
+    void init();
+    const onAiSynced = () => {
+      void listConversations().then((convos) => {
+        setConversations(convos);
+      });
+      void getAiName().then((name) => {
+        if (name) setAiName(name);
+      });
+      void getUserMemory().then((mem) => {
+        setUserMemoryState(mem || '');
+      });
+    };
+    window.addEventListener('watcher_ai_chat_synced', onAiSynced);
+    return () => {
+      window.removeEventListener('watcher_ai_chat_synced', onAiSynced);
+    };
   }, []);
 
   const startNewConversation = () => {
@@ -129,9 +174,10 @@ export default function AiChatPage() {
     setActiveConvoId(newId);
     setMessages([]);
     setMobileSidebarOpen(false);
+    shouldStickToBottomRef.current = true;
     setTimeout(() => {
-      inputRef.current?.focus();
-      scrollToBottom('auto');
+      inputRef.current?.focus({ preventScroll: true });
+      scrollToBottom('auto', true);
     }, 60);
   };
 
@@ -139,9 +185,10 @@ export default function AiChatPage() {
     setActiveConvoId(convo.id);
     setMessages(convo.messages as ChatMessage[]);
     setMobileSidebarOpen(false);
+    shouldStickToBottomRef.current = true;
     setTimeout(() => {
-      inputRef.current?.focus();
-      scrollToBottom('auto');
+      inputRef.current?.focus({ preventScroll: true });
+      scrollToBottom('auto', true);
     }, 60);
   };
 
@@ -189,7 +236,8 @@ export default function AiChatPage() {
 
     setInputPrompt('');
     setShowPromptsStrip(false);
-    inputRef.current?.focus();
+    shouldStickToBottomRef.current = true;
+    inputRef.current?.focus({ preventScroll: true });
 
     const now = Date.now();
     const userMsgId = 'msg_' + now;
@@ -199,6 +247,7 @@ export default function AiChatPage() {
     ];
     setMessages(newMsgList);
     setLoading(true);
+    scrollToBottom('smooth', true);
 
     try {
       const [wStr, hStr, prefs] = await Promise.all([
@@ -313,9 +362,9 @@ export default function AiChatPage() {
     } finally {
       setLoading(false);
       setTimeout(() => {
-        inputRef.current?.focus();
-        scrollToBottom('smooth');
-      }, 50);
+        inputRef.current?.focus({ preventScroll: true });
+        scrollToBottom('smooth', true);
+      }, 60);
     }
   };
 
@@ -501,7 +550,13 @@ export default function AiChatPage() {
         </header>
 
         {/* WhatsApp Chat Message Feed */}
-        <div className="chat-feed" ref={chatFeedRef}>
+        <div
+          className="chat-feed"
+          ref={chatFeedRef}
+          onScroll={(e) => {
+            shouldStickToBottomRef.current = isFeedNearBottom(e.currentTarget);
+          }}
+        >
           {/* Date Divider */}
           <div className="chat-date-divider">
             <span className="date-pill">TODAY</span>
@@ -537,7 +592,7 @@ export default function AiChatPage() {
             </div>
           ) : (
             /* Messages List */
-            <div className="messages-list">
+            <div className="messages-list" ref={messagesListRef}>
               {messages.map((msg) => (
                 <div key={msg.id} className={`chat-message-row ${msg.role}`}>
                   <div className="message-bubble-container">
@@ -1334,14 +1389,12 @@ export default function AiChatPage() {
         .chat-feed {
           flex: 1;
           min-height: 0;
-          height: 100%;
           overflow-y: auto;
           overflow-x: hidden;
           padding: 16px 24px;
           display: flex;
           flex-direction: column;
           gap: 12px;
-          scroll-behavior: smooth;
           overscroll-behavior: contain;
           user-select: text;
         }

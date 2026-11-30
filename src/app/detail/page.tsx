@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Star, Heart, Play, Search, ExternalLink, Film, Tv, Clock, Sparkles, Layers, Info,
   Calendar, ChevronRight, ChevronLeft, ChevronDown, RotateCcw, RefreshCw, X, CheckCircle2, Video,
-  MessageSquare, Copy, Check, Download, Send, ZoomIn
+  MessageSquare, Copy, Check, Download, Send, ZoomIn, Trash2
 } from 'lucide-react';
 import {
   getImageUrl, getMediaDetails, getMovieImages, getExternalIds, getSimilarMedia, getSeasonEpisodes,
@@ -18,6 +18,18 @@ import {
 import { searchTorrents, TorrentResult } from '@/utils/Scraper';
 import { getProgress, getShowEpisodeProgressMap, isEpisodeCompleted, WatchProgress } from '@/utils/progress';
 import { AsyncStorage } from '@/utils/storage';
+import '@/utils/syncManager';
+import {
+  buildDetailMediaKey,
+  clearDetailChat,
+  DetailChatMessage,
+  DetailVibeEntry,
+  getDetailChat,
+  getDetailVibe,
+  listDetailVibes,
+  saveDetailChat,
+  saveDetailVibe,
+} from '@/utils/chatStorage';
 import { recordMediaCast } from '@/utils/castIndexer';
 import { useImagePalette, warmPaletteForMedia, AMBIENT_PENDING_BG } from '@/utils/colorExtractor';
 import MovieCard from '@/components/MovieCard';
@@ -101,8 +113,16 @@ function DetailContent() {
   // Cast and recommendations
   const [castLimit, setCastLimit] = useState(15);
   const [similarMedia, setSimilarMedia] = useState<TMDBResult[]>([]);
-  const [aiRecommendations, setAiRecommendations] = useState<TMDBResult[]>([]);
+  const [aiRecommendations, setAiRecommendations] = useState<any[]>([]);
   const [loadingAi, setLoadingAi] = useState(false);
+  const [vibeHistory, setVibeHistory] = useState<DetailVibeEntry[]>([]);
+  const [showVibeHistory, setShowVibeHistory] = useState(false);
+  const [activeVibeSource, setActiveVibeSource] = useState<{
+    key: string;
+    title: string;
+    mediaId: number;
+    mediaType: 'movie' | 'tv';
+  } | null>(null);
 
   // TV Seasons & Episodes
   const [selectedSeason, setSelectedSeason] = useState<number | null>(null);
@@ -227,10 +247,85 @@ function DetailContent() {
   const [copiedMagnet, setCopiedMagnet] = useState<string | null>(null);
 
   // In-Tab Movie AI Chat
-  const [movieChatMessages, setMovieChatMessages] = useState<{ role: 'user' | 'bot'; text: string }[]>([]);
+  const [movieChatMessages, setMovieChatMessages] = useState<DetailChatMessage[]>([]);
   const [movieChatInput, setMovieChatInput] = useState('');
   const [movieChatLoading, setMovieChatLoading] = useState(false);
   const [isCopiedLink, setIsCopiedLink] = useState(false);
+  const movieChatFeedRef = useRef<HTMLDivElement>(null);
+  const currentTitleKey = tmdbId ? buildDetailMediaKey(typeStr, tmdbId) : '';
+  const currentTitleKeyRef = useRef(currentTitleKey);
+  currentTitleKeyRef.current = currentTitleKey;
+
+  const scrollMovieChatToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    const feed = movieChatFeedRef.current;
+    if (!feed) return;
+    const run = () => {
+      feed.scrollTo({ top: Math.max(0, feed.scrollHeight - feed.clientHeight), behavior });
+    };
+    requestAnimationFrame(() => {
+      run();
+      requestAnimationFrame(run);
+    });
+  }, []);
+
+  // Load persisted detail chat & vibe recommendations/history whenever title changes or cloud sync completes
+  useEffect(() => {
+    setLensInsight(null);
+    setLensError(null);
+    setAiVibeError(null);
+    setMovieChatLoading(false);
+    setShowVibeHistory(false);
+
+    if (!tmdbId) {
+      setMovieChatMessages([]);
+      setAiRecommendations([]);
+      setVibeHistory([]);
+      setActiveVibeSource(null);
+      return;
+    }
+
+    let cancelled = false;
+    const targetKey = buildDetailMediaKey(typeStr, tmdbId);
+
+    const loadSavedDetailAi = async () => {
+      const [savedChat, savedVibe, allVibes] = await Promise.all([
+        getDetailChat(typeStr, tmdbId),
+        getDetailVibe(typeStr, tmdbId),
+        listDetailVibes(),
+      ]);
+      if (cancelled || currentTitleKeyRef.current !== targetKey) return;
+      setMovieChatMessages(savedChat?.messages || []);
+      setVibeHistory(allVibes);
+      if (savedVibe?.items?.length) {
+        setAiRecommendations(savedVibe.items);
+        setActiveVibeSource({
+          key: savedVibe.key,
+          title: savedVibe.title || '',
+          mediaId: savedVibe.mediaId,
+          mediaType: savedVibe.mediaType,
+        });
+      } else {
+        setAiRecommendations([]);
+        setActiveVibeSource(null);
+      }
+    };
+
+    void loadSavedDetailAi();
+    const onSynced = () => { void loadSavedDetailAi(); };
+    window.addEventListener('watcher_ai_chat_synced', onSynced);
+    window.addEventListener('watcher_cloud_synced', onSynced);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('watcher_ai_chat_synced', onSynced);
+      window.removeEventListener('watcher_cloud_synced', onSynced);
+    };
+  }, [tmdbId, typeStr]);
+
+  useEffect(() => {
+    if (aiTab === 'chat' && (movieChatMessages.length > 0 || movieChatLoading)) {
+      scrollMovieChatToBottom(movieChatLoading ? 'smooth' : 'auto');
+    }
+  }, [aiTab, movieChatMessages, movieChatLoading, scrollMovieChatToBottom]);
 
   // Franchise collection
   useEffect(() => {
@@ -404,18 +499,48 @@ function DetailContent() {
   // Manual trigger for Gemini AI vibes
   const handleFetchAiVibes = async () => {
     if (!movie) return;
+    const requestKey = buildDetailMediaKey(typeStr, tmdbId);
     setLoadingAi(true);
     setAiVibeError(null);
+    setShowVibeHistory(false);
     try {
-      const aiData = await getGeminiMoviesSimilarTo(movie.title || movie.name || '', typeStr, tmdbId);
-      setAiRecommendations(aiData);
+      const aiData = await getGeminiMoviesSimilarTo(
+        movie.title || movie.name || '',
+        typeStr,
+        tmdbId,
+        { forceRefresh: aiRecommendations.length > 0 },
+      );
+      if (currentTitleKeyRef.current !== requestKey) return;
       if (!aiData || aiData.length === 0) {
+        setAiRecommendations([]);
         setAiVibeError('No matching vibe titles found.');
+        return;
+      }
+      setAiRecommendations(aiData);
+      const saved = await saveDetailVibe({
+        mediaId: tmdbId,
+        mediaType: typeStr,
+        title: movie.title || movie.name || '',
+        posterPath: movie.poster_path || null,
+        items: aiData,
+      });
+      if (saved && currentTitleKeyRef.current === requestKey) {
+        setActiveVibeSource({
+          key: saved.key,
+          title: saved.title,
+          mediaId: saved.mediaId,
+          mediaType: saved.mediaType,
+        });
+        setVibeHistory(await listDetailVibes());
       }
     } catch (e: any) {
-      setAiVibeError('Failed to generate vibe recommendations.');
+      if (currentTitleKeyRef.current === requestKey) {
+        setAiVibeError('Failed to generate vibe recommendations.');
+      }
     } finally {
-      setLoadingAi(false);
+      if (currentTitleKeyRef.current === requestKey) {
+        setLoadingAi(false);
+      }
     }
   };
 
@@ -578,28 +703,125 @@ function DetailContent() {
     }
   };
 
+  const handleClearMovieChat = async () => {
+    setMovieChatMessages([]);
+    if (tmdbId) {
+      await clearDetailChat({
+        mediaId: tmdbId,
+        mediaType: typeStr,
+        title: movie?.title || movie?.name || '',
+        posterPath: movie?.poster_path || null,
+      });
+    }
+  };
+
   const handleSendMovieChat = async () => {
-    if (!movieChatInput.trim() || movieChatLoading) return;
+    if (!movieChatInput.trim() || movieChatLoading || !movie) return;
+    const requestKey = buildDetailMediaKey(typeStr, tmdbId);
     const userMsg = movieChatInput.trim();
+    const now = Date.now();
+    const userEntry: DetailChatMessage = {
+      id: `${now}-u`,
+      role: 'user',
+      text: userMsg,
+      timestamp: now,
+    };
+    const nextHistory = [...movieChatMessages, userEntry];
     setMovieChatInput('');
-    setMovieChatMessages((prev) => [...prev, { role: 'user', text: userMsg }]);
+    setMovieChatMessages(nextHistory);
     setMovieChatLoading(true);
+    scrollMovieChatToBottom('smooth');
+    void saveDetailChat({
+      mediaId: tmdbId,
+      mediaType: typeStr,
+      title: movie.title || movie.name || '',
+      posterPath: movie.poster_path || null,
+      messages: nextHistory,
+    });
 
     try {
-      const title = movie?.title || movie?.name || '';
+      const title = movie.title || movie.name || '';
+      const releaseYear = (movie.release_date || movie.first_air_date || '').substring(0, 4);
+      const movieAny = movie as any;
+      const directorsRaw = Array.isArray(movieAny.directors)
+        ? movieAny.directors
+        : Array.isArray(movieAny.credits?.crew)
+          ? movieAny.credits.crew.filter((c: any) => c.job === 'Director')
+          : [];
+      const directorsList = directorsRaw.length > 0
+        ? directorsRaw.map((d: any) => d?.name).filter(Boolean).join(', ')
+        : (typeof movie.director === 'string' ? movie.director : '');
+      const castList = (movie.cast || movieAny.credits?.cast || [])
+        .slice(0, 6)
+        .map((c: any) => c?.name)
+        .filter(Boolean)
+        .join(', ');
+      const genresList = (movie.genres || [])
+        .map((g: any) => g?.name)
+        .filter(Boolean)
+        .join(', ');
+
       const response = await axios.post('https://watcher-api-rho.vercel.app/api/gemini', {
-        action: 'chat',
-        message: `Regarding the movie/TV show "${title}" (${movie?.release_date || movie?.first_air_date || ''}): ${userMsg}`,
+        action: 'movie_chat',
+        message: userMsg,
+        movieContext: {
+          title,
+          year: releaseYear,
+          mediaType: typeStr,
+          originalLanguage: movieAny.spoken_languages?.[0]?.english_name || movie.original_language || '',
+          country: movieAny.production_countries?.[0]?.name || movieAny.origin_country?.[0] || '',
+          directors: directorsList,
+          cast: castList,
+          genres: genresList,
+          rating: movie.vote_average ? movie.vote_average.toFixed(1) : undefined,
+          certification: (movie as any).certification,
+          overview: movie.overview,
+        },
+        history: nextHistory.slice(-8).map((m) => ({ role: m.role, text: m.text })),
         customApiKey: GLOBAL_CONFIG.customApiKey,
       });
+      if (currentTitleKeyRef.current !== requestKey) return;
       const botText =
+        response.data?.result?.text ||
         response.data?.reply?.text ||
-        (typeof response.data?.reply === 'string' ? response.data.reply : "I couldn't process that question.");
-      setMovieChatMessages((prev) => [...prev, { role: 'bot', text: botText }]);
+        (typeof response.data?.result === 'string'
+          ? response.data.result
+          : typeof response.data?.reply === 'string'
+            ? response.data.reply
+            : "I couldn't process that question.");
+      const botTs = Date.now();
+      const updated = [
+        ...nextHistory,
+        { id: `${botTs}-a`, role: 'assistant' as const, text: botText, timestamp: botTs },
+      ];
+      setMovieChatMessages(updated);
+      void saveDetailChat({
+        mediaId: tmdbId,
+        mediaType: typeStr,
+        title,
+        posterPath: movie.poster_path || null,
+        messages: updated,
+      });
     } catch {
-      setMovieChatMessages((prev) => [...prev, { role: 'bot', text: 'Sorry, I had trouble answering that right now.' }]);
+      if (currentTitleKeyRef.current !== requestKey) return;
+      const errTs = Date.now();
+      const updated = [
+        ...nextHistory,
+        { id: `${errTs}-e`, role: 'assistant' as const, text: 'Sorry, I had trouble answering that right now.', timestamp: errTs },
+      ];
+      setMovieChatMessages(updated);
+      void saveDetailChat({
+        mediaId: tmdbId,
+        mediaType: typeStr,
+        title: movie.title || movie.name || '',
+        posterPath: movie.poster_path || null,
+        messages: updated,
+      });
     } finally {
-      setMovieChatLoading(false);
+      if (currentTitleKeyRef.current === requestKey) {
+        setMovieChatLoading(false);
+        scrollMovieChatToBottom('smooth');
+      }
     }
   };
 
@@ -1422,13 +1644,24 @@ function DetailContent() {
                   <div className="ai-tab-pane animate-fade-in">
                     <div className="chat-tab-header">
                       <MessageSquare size={18} className="chat-icon" />
-                      <p>Ask anything about "{titleText}" (plot analysis, ending theories, symbolism, trivia)</p>
+                      <p style={{ flex: 1 }}>Ask anything about "{titleText}" (plot analysis, ending theories, symbolism, trivia)</p>
+                      {movieChatMessages.length > 0 && (
+                        <button
+                          type="button"
+                          className="chat-clear-btn"
+                          onClick={handleClearMovieChat}
+                          title="Clear saved chat for this title"
+                        >
+                          <Trash2 size={13} />
+                          <span>Clear</span>
+                        </button>
+                      )}
                     </div>
 
                     {movieChatMessages.length > 0 && (
-                      <div className="chat-messages-container">
+                      <div className="chat-messages-container" ref={movieChatFeedRef}>
                         {movieChatMessages.map((msg, i) => (
-                          <div key={i} className={`chat-bubble-row ${msg.role}`}>
+                          <div key={msg.id || i} className={`chat-bubble-row ${msg.role === 'user' ? 'user' : 'bot'}`}>
                             <div className="bubble-content">
                               <span className="bubble-sender">{msg.role === 'user' ? 'You' : 'Cinema AI'}</span>
                               <p>{msg.text}</p>
@@ -1468,6 +1701,77 @@ function DetailContent() {
                 {/* VIBE TAB */}
                 {aiTab === 'vibe' && (
                   <div className="ai-tab-pane animate-fade-in">
+                    {(vibeHistory.length > 0 || aiRecommendations.length > 0) && !loadingAi && (
+                      <div className="vibe-toolbar-row">
+                        <span className="vibe-toolbar-label">
+                          {activeVibeSource && activeVibeSource.key !== currentTitleKey
+                            ? `Showing vibes for ${activeVibeSource.title}`
+                            : aiRecommendations.length > 0
+                              ? 'Saved vibe picks'
+                              : `${vibeHistory.length} in vibe history`}
+                        </span>
+                        <div className="vibe-toolbar-actions">
+                          {activeVibeSource && activeVibeSource.key !== currentTitleKey && (
+                            <Link
+                              href={`/detail?id=${activeVibeSource.mediaId}&type=${activeVibeSource.mediaType}`}
+                              className="vibe-tool-btn"
+                              title={`Open ${activeVibeSource.title}`}
+                            >
+                              <ExternalLink size={12} />
+                              <span>Open</span>
+                            </Link>
+                          )}
+                          {aiRecommendations.length > 0 && (
+                            <button type="button" className="vibe-tool-btn" onClick={handleFetchAiVibes}>
+                              <RotateCcw size={12} />
+                              <span>Refresh</span>
+                            </button>
+                          )}
+                          {vibeHistory.length > 0 && (
+                            <button
+                              type="button"
+                              className={`vibe-tool-btn ${showVibeHistory ? 'active' : ''}`}
+                              onClick={() => setShowVibeHistory((prev) => !prev)}
+                            >
+                              <Clock size={12} />
+                              <span>History ({vibeHistory.length})</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {showVibeHistory && vibeHistory.length > 0 && (
+                      <div className="vibe-history-strip">
+                        {vibeHistory.map((entry) => {
+                          const isSelected = activeVibeSource?.key === entry.key;
+                          const isCurrent = entry.key === currentTitleKey;
+                          return (
+                            <button
+                              type="button"
+                              key={entry.key}
+                              className={`vibe-history-pill ${isSelected ? 'active' : ''}`}
+                              onClick={() => {
+                                setAiVibeError(null);
+                                setAiRecommendations(entry.items || []);
+                                setActiveVibeSource({
+                                  key: entry.key,
+                                  title: entry.title || 'Untitled',
+                                  mediaId: entry.mediaId,
+                                  mediaType: entry.mediaType,
+                                });
+                              }}
+                            >
+                              <span className="vibe-history-name">
+                                {entry.title || `${entry.mediaType.toUpperCase()} #${entry.mediaId}`}{isCurrent ? ' •' : ''}
+                              </span>
+                              <span className="vibe-history-count">{entry.items?.length || 0} picks</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {loadingAi ? (
                       <div className="vibe-loading-vertical">
                         {[1, 2, 3].map((n) => (
@@ -2402,7 +2706,18 @@ function DetailContent() {
         /* Chat tab */
         .chat-tab-header { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 13px; color: rgba(255, 255, 255, 0.72); }
         .chat-icon { color: var(--accent-text); flex-shrink: 0; }
-        .chat-messages-container { display: flex; flex-direction: column; gap: 12px; max-height: 320px; overflow-y: auto; padding: 10px 4px; margin-bottom: 14px; }
+        .chat-clear-btn {
+          display: inline-flex; align-items: center; gap: 5px;
+          padding: 4px 10px; border-radius: 999px;
+          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          color: rgba(255, 255, 255, 0.75);
+          font-size: 11.5px; font-weight: 600;
+          cursor: pointer; flex-shrink: 0;
+          transition: var(--transition-fast);
+        }
+        .chat-clear-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.24); }
+        .chat-messages-container { display: flex; flex-direction: column; gap: 12px; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; padding: 10px 4px; margin-bottom: 14px; }
         .chat-bubble-row { display: flex; width: 100%; }
         .chat-bubble-row.user { justify-content: flex-end; }
         .chat-bubble-row.bot { justify-content: flex-start; }
@@ -2435,7 +2750,92 @@ function DetailContent() {
         .chat-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--tint); }
         .send-btn { padding: 0 16px; border-radius: 12px; display: flex; align-items: center; justify-content: center; }
 
-        /* Vibe tab - Vertical Cards */
+        /* Vibe tab - Toolbar, History & Vertical Cards */
+        .vibe-toolbar-row {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          margin-bottom: 10px;
+          flex-wrap: wrap;
+        }
+        .vibe-toolbar-label {
+          font-size: 12px;
+          font-weight: 600;
+          color: rgba(255, 255, 255, 0.7);
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .vibe-toolbar-actions {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .vibe-tool-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 4px 10px;
+          border-radius: 999px;
+          background: var(--tint);
+          border: 1px solid var(--tint-border);
+          color: rgba(255, 255, 255, 0.85);
+          font-size: 11.5px;
+          font-weight: 600;
+          cursor: pointer;
+          text-decoration: none;
+          transition: var(--transition-fast);
+        }
+        .vibe-tool-btn:hover,
+        .vibe-tool-btn.active {
+          color: #fff;
+          background: var(--tint-strong);
+          border-color: var(--tint-border-strong);
+        }
+        .vibe-history-strip {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          overflow-x: auto;
+          padding: 2px 0 10px 0;
+        }
+        .vibe-history-pill {
+          display: flex;
+          flex-direction: column;
+          align-items: flex-start;
+          gap: 2px;
+          padding: 6px 11px;
+          border-radius: 10px;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          color: rgba(255, 255, 255, 0.85);
+          cursor: pointer;
+          flex-shrink: 0;
+          max-width: 180px;
+          text-align: left;
+          transition: var(--transition-fast);
+        }
+        .vibe-history-pill:hover,
+        .vibe-history-pill.active {
+          background: var(--tint-strong);
+          border-color: var(--tint-border-strong);
+          color: #fff;
+        }
+        .vibe-history-name {
+          font-size: 12px;
+          font-weight: 700;
+          max-width: 158px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .vibe-history-count {
+          font-size: 10.5px;
+          color: rgba(255, 255, 255, 0.55);
+        }
         .vibe-results-vertical {
           display: flex;
           flex-direction: column;
@@ -2448,19 +2848,7 @@ function DetailContent() {
           gap: 10px;
           max-height: 480px;
           overflow-y: auto;
-          padding-right: 4px;
-          scrollbar-width: thin;
-        }
-        .vibe-vertical-list::-webkit-scrollbar {
-          width: 5px;
-        }
-        .vibe-vertical-list::-webkit-scrollbar-track {
-          background: rgba(255, 255, 255, 0.04);
-          border-radius: 4px;
-        }
-        .vibe-vertical-list::-webkit-scrollbar-thumb {
-          background: rgba(255, 255, 255, 0.2);
-          border-radius: 4px;
+          padding-right: 10px;
         }
         .vibe-vertical-card {
           display: flex !important;

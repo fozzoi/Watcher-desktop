@@ -1,6 +1,21 @@
 import { AsyncStorage, clearLocalLibraryStorage, setCloudOnlyStorage } from './storage';
 import axios from 'axios';
 import { GLOBAL_CONFIG, setGlobalConfig } from './tmdb';
+import {
+  AI_NAME_KEY,
+  AiChatSyncPatch,
+  CONVOS_KEY,
+  DETAIL_CHATS_KEY,
+  DETAIL_VIBES_KEY,
+  MAX_DETAIL_CHATS,
+  MAX_DETAIL_VIBES,
+  MEMORY_KEY,
+  mergeAiChatPatches,
+  mergeAiRecordByUpdatedAt,
+  sanitizeAiChatForSync,
+  sanitizeDetailRecordForSync,
+  setOnAiChatChangedListener,
+} from './chatStorage';
 
 const SYNC_API_BASE = 'https://watcher-api-rho.vercel.app';
 
@@ -15,7 +30,9 @@ export interface CloudLibrary {
     conversations?: any[];
     userMemory?: string;
     aiName?: string;
-  };
+    detailChats?: Record<string, any>;
+    detailVibes?: Record<string, any>;
+  } | null;
   updatedAt?: string | null;
 }
 
@@ -307,9 +324,84 @@ async function persistCurrentSnapshot(explicitUserId?: string) {
   }
 }
 
+async function applyIncomingAiChatData(incoming: any, { resetIfNull = false } = {}): Promise<boolean> {
+  if (incoming === null) {
+    if (!resetIfNull) return false;
+    await Promise.all([
+      AsyncStorage.setItem(CONVOS_KEY, JSON.stringify([])),
+      AsyncStorage.setItem(MEMORY_KEY, ''),
+      AsyncStorage.setItem(AI_NAME_KEY, 'Cine'),
+      AsyncStorage.setItem(DETAIL_CHATS_KEY, JSON.stringify({})),
+      AsyncStorage.setItem(DETAIL_VIBES_KEY, JSON.stringify({})),
+    ]);
+    return true;
+  }
+  if (!incoming || typeof incoming !== 'object') return false;
+
+  const ops: Promise<void>[] = [];
+  if (Array.isArray(incoming.conversations)) {
+    let localConvos: any[] = [];
+    try {
+      const raw = await AsyncStorage.getItem(CONVOS_KEY);
+      localConvos = raw ? JSON.parse(raw) : [];
+    } catch {}
+    const byId = new Map<string, any>();
+    for (const c of Array.isArray(localConvos) ? localConvos : []) {
+      if (c?.id) byId.set(c.id, c);
+    }
+    for (const c of incoming.conversations) {
+      if (!c?.id) continue;
+      const prev = byId.get(c.id);
+      if (!prev || Number(c.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+        byId.set(c.id, c);
+      }
+    }
+    const mergedConvos = Array.from(byId.values()).sort(
+      (a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0),
+    );
+    ops.push(AsyncStorage.setItem(CONVOS_KEY, JSON.stringify(mergedConvos)));
+  }
+  if (typeof incoming.userMemory === 'string') {
+    ops.push(AsyncStorage.setItem(MEMORY_KEY, incoming.userMemory));
+  }
+  if (typeof incoming.aiName === 'string' && incoming.aiName.trim()) {
+    ops.push(AsyncStorage.setItem(AI_NAME_KEY, incoming.aiName.trim()));
+  }
+  if (incoming.detailChats && typeof incoming.detailChats === 'object') {
+    let localChats: Record<string, any> = {};
+    try {
+      const raw = await AsyncStorage.getItem(DETAIL_CHATS_KEY);
+      localChats = raw ? JSON.parse(raw) : {};
+    } catch {}
+    const mergedChats = mergeAiRecordByUpdatedAt(
+      localChats,
+      sanitizeDetailRecordForSync(incoming.detailChats, 'detailChats', MAX_DETAIL_CHATS),
+      MAX_DETAIL_CHATS,
+    );
+    ops.push(AsyncStorage.setItem(DETAIL_CHATS_KEY, JSON.stringify(mergedChats)));
+  }
+  if (incoming.detailVibes && typeof incoming.detailVibes === 'object') {
+    let localVibes: Record<string, any> = {};
+    try {
+      const raw = await AsyncStorage.getItem(DETAIL_VIBES_KEY);
+      localVibes = raw ? JSON.parse(raw) : {};
+    } catch {}
+    const mergedVibes = mergeAiRecordByUpdatedAt(
+      localVibes,
+      sanitizeDetailRecordForSync(incoming.detailVibes, 'detailVibes', MAX_DETAIL_VIBES),
+      MAX_DETAIL_VIBES,
+    );
+    ops.push(AsyncStorage.setItem(DETAIL_VIBES_KEY, JSON.stringify(mergedVibes)));
+  }
+  if (ops.length === 0) return false;
+  await Promise.all(ops);
+  return true;
+}
+
 async function saveCloudLibrary(library: CloudLibrary, options?: { replaceProgress?: boolean }) {
   setCloudOnlyStorage(true);
   applyingCloudState = true;
+  let aiChatUpdated = false;
   try {
     let mergedProg: Record<string, any> = {};
     const remoteProg = (library.watchProgress && typeof library.watchProgress === 'object') ? library.watchProgress : {};
@@ -334,14 +426,17 @@ async function saveCloudLibrary(library: CloudLibrary, options?: { replaceProgre
     if (typeof library.preferences?.nsfwFilterEnabled === 'boolean') {
       saveOps.push(AsyncStorage.setItem('settings_nsfw', JSON.stringify(library.preferences.nsfwFilterEnabled)));
     }
-    if (library.aiChatData) {
-      if (Array.isArray(library.aiChatData.conversations)) saveOps.push(AsyncStorage.setItem('watcher.chat.conversations.v1', JSON.stringify(library.aiChatData.conversations)));
-      if (typeof library.aiChatData.userMemory === 'string') saveOps.push(AsyncStorage.setItem('watcher.chat.userMemory.v1', library.aiChatData.userMemory));
-      if (typeof library.aiChatData.aiName === 'string' && library.aiChatData.aiName) saveOps.push(AsyncStorage.setItem('watcher.chat.aiName.v1', library.aiChatData.aiName));
-    }
     await Promise.all(saveOps);
+    if (library.aiChatData !== undefined) {
+      aiChatUpdated = await applyIncomingAiChatData(library.aiChatData, {
+        resetIfNull: library.aiChatData === null || options?.replaceProgress === true,
+      });
+    }
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('watcher_watch_progress_changed', { detail: mergedProg }));
+      if (aiChatUpdated) {
+        window.dispatchEvent(new CustomEvent('watcher_ai_chat_synced', { detail: library.aiChatData }));
+      }
     }
   } finally {
     applyingCloudState = false;
@@ -430,15 +525,17 @@ export const syncManager = {
         }
       }
       // 1. Gather all local data
-      const [wStr, hStr, aStr, cStr, pStr, convStr, memStr, aiNameStr, nsfwStr] = await Promise.all([
+      const [wStr, hStr, aStr, cStr, pStr, convStr, memStr, aiNameStr, detailChatsStr, detailVibesStr, nsfwStr] = await Promise.all([
         AsyncStorage.getItem('watchlist'),
         AsyncStorage.getItem('history'),
         AsyncStorage.getItem('favoriteArtists'),
         AsyncStorage.getItem('savedCollections'),
         AsyncStorage.getItem('@watch_progress').then(res => res || AsyncStorage.getItem('watch_progress_v1')),
-        AsyncStorage.getItem('watcher.chat.conversations.v1'),
-        AsyncStorage.getItem('watcher.chat.userMemory.v1'),
-        AsyncStorage.getItem('watcher.chat.aiName.v1'),
+        AsyncStorage.getItem(CONVOS_KEY),
+        AsyncStorage.getItem(MEMORY_KEY),
+        AsyncStorage.getItem(AI_NAME_KEY),
+        AsyncStorage.getItem(DETAIL_CHATS_KEY),
+        AsyncStorage.getItem(DETAIL_VIBES_KEY),
         AsyncStorage.getItem('settings_nsfw'),
       ]);
 
@@ -448,11 +545,13 @@ export const syncManager = {
         favoriteArtists: aStr ? JSON.parse(aStr) : [],
         savedCollections: cStr ? JSON.parse(cStr) : [],
         watchProgress: pStr ? JSON.parse(pStr) : {},
-        aiChatData: {
+        aiChatData: sanitizeAiChatForSync({
           conversations: convStr ? JSON.parse(convStr) : [],
           userMemory: memStr || '',
           aiName: aiNameStr || 'Cine',
-        },
+          detailChats: detailChatsStr ? JSON.parse(detailChatsStr) : {},
+          detailVibes: detailVibesStr ? JSON.parse(detailVibesStr) : {},
+        }),
         mode,
         baseRevision: Number((await AsyncStorage.getItem('watcher_cloud_revision')) || 0),
       };
@@ -571,7 +670,7 @@ export const syncManager = {
         if (mutation.item) {
           mutation.item = compactMediaItemForSync(mutation.item);
         }
-        if (mutation.action === 'set' && (mutation.type === 'watchProgress' || mutation.type === 'preferences')) {
+        if (mutation.action === 'set' && (mutation.type === 'watchProgress' || mutation.type === 'preferences' || mutation.type === 'aiChatData')) {
           const idx = outbox.findIndex(
             (op: any) =>
               op &&
@@ -583,7 +682,9 @@ export const syncManager = {
             const prev = outbox[idx];
             const mergedValue = mutation.type === 'watchProgress'
               ? mergeWatchProgressMaps(prev.value || {}, mutation.value || {})
-              : { ...(prev.value || {}), ...(mutation.value || {}) };
+              : mutation.type === 'aiChatData'
+                ? mergeAiChatPatches(prev.value || {}, mutation.value || {})
+                : { ...(prev.value || {}), ...(mutation.value || {}) };
             outbox[idx] = {
               ...mutation,
               value: mergedValue,
@@ -638,6 +739,24 @@ export const syncManager = {
       }]);
     } catch (err) {
       console.warn('Could not queue watchProgress removal sync:', err);
+    }
+  },
+
+  async queueAiChatData(patch: AiChatSyncPatch) {
+    if (applyingCloudState) return;
+    try {
+      const [token, rawUser] = await Promise.all([
+        AsyncStorage.getItem('watcher_auth_token'),
+        AsyncStorage.getItem('watcher_auth_user'),
+      ]);
+      const userId = rawUser ? JSON.parse(rawUser)?.userId : null;
+      const sanitized = sanitizeAiChatForSync(patch);
+      if (!token || !userId || !sanitized) return;
+      await this.enqueueMutations(token, userId, [{
+        type: 'aiChatData', action: 'set', value: sanitized,
+      }]);
+    } catch (err) {
+      console.warn('Could not queue AI chat/vibe sync:', err);
     }
   },
 
@@ -817,7 +936,8 @@ export const syncManager = {
           changes.every((change: any, index: number) => change.revision === previousRevision + index + 1 && (
             (['watchlist', 'history', 'favoriteArtists', 'savedCollections'].includes(change.type) && ['add', 'remove', 'clear'].includes(change.action)) ||
             (change.type === 'preferences' && change.action === 'set') ||
-            (change.type === 'watchProgress' && ['set', 'remove'].includes(change.action))
+            (change.type === 'watchProgress' && ['set', 'remove'].includes(change.action)) ||
+            (change.type === 'aiChatData' && ['set', 'clear'].includes(change.action))
           ));
 
         if (response.data?.status === 'delta' && completeDelta) {
@@ -870,6 +990,7 @@ export const syncManager = {
           }
 
           applyingCloudState = true;
+          let aiChatUpdated = false;
           try {
             const saveOps: Promise<void>[] = Object.entries(lists).map(([type, list]) =>
               AsyncStorage.setItem(type, JSON.stringify(list))
@@ -884,6 +1005,15 @@ export const syncManager = {
               saveOps.push(AsyncStorage.setItem('@watch_progress', jsonStr));
             }
             await Promise.all(saveOps);
+            for (const change of changes) {
+              if (change.type === 'aiChatData') {
+                if (change.action === 'clear') {
+                  aiChatUpdated = (await applyIncomingAiChatData(null, { resetIfNull: true })) || aiChatUpdated;
+                } else if (change.action === 'set' && change.value) {
+                  aiChatUpdated = (await applyIncomingAiChatData(change.value)) || aiChatUpdated;
+                }
+              }
+            }
           } finally {
             applyingCloudState = false;
           }
@@ -896,6 +1026,9 @@ export const syncManager = {
           }
           if (updatedProgress !== null && typeof window !== 'undefined') {
             window.dispatchEvent(new CustomEvent('watcher_watch_progress_changed', { detail: updatedProgress }));
+          }
+          if (aiChatUpdated && typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('watcher_ai_chat_synced', { detail: { revision } }));
           }
 
           await persistCurrentSnapshot(resolvedUserId || undefined);
@@ -1086,7 +1219,7 @@ export const syncManager = {
           savedCollections: [],
           watchProgress: {},
           preferences: {},
-          aiChatData: undefined,
+          aiChatData: null,
         }, { replaceProgress: true });
         await AsyncStorage.setItem('watcher_cloud_revision', String(rev));
         return true;
@@ -1101,3 +1234,7 @@ export const syncManager = {
     }
   },
 };
+
+setOnAiChatChangedListener((patch: AiChatSyncPatch) => {
+  void syncManager.queueAiChatData(patch);
+});

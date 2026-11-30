@@ -1538,9 +1538,14 @@ export const getGeminiRecommendations = async (userPrompt: string): Promise<TMDB
   }
 };
 
-export const getGeminiMoviesSimilarTo = async (title: string, mediaType: 'movie' | 'tv' = 'movie', tmdbId: number): Promise<TMDBResult[]> => {
+export const getGeminiMoviesSimilarTo = async (
+  title: string,
+  mediaType: 'movie' | 'tv' = 'movie',
+  tmdbId: number,
+  options?: { forceRefresh?: boolean }
+): Promise<TMDBResult[]> => {
   const cacheKey = `${mediaType}-${tmdbId}`;
-  const cached = aiCache.get(cacheKey);
+  const cached = options?.forceRefresh ? undefined : aiCache.get(cacheKey);
   
   if (cached) {
       const isExpired = (Date.now() - cached.timestamp) > AI_CACHE_TTL_MS;

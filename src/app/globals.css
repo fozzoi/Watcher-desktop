@@ -123,15 +123,14 @@ body.is-ambient-page,
 /* Hide Scrollbar Everywhere while preserving full smooth scrolling */
 html,
 body,
-* {
+*:not(.vibe-vertical-list):not(.vibe-history-strip) {
   scrollbar-width: none !important; /* Firefox */
   -ms-overflow-style: none !important; /* IE and Edge */
 }
 
-::-webkit-scrollbar,
-*::-webkit-scrollbar,
 html::-webkit-scrollbar,
-body::-webkit-scrollbar {
+body::-webkit-scrollbar,
+*:not(.vibe-vertical-list):not(.vibe-history-strip)::-webkit-scrollbar {
   display: none !important; /* Chrome, Safari, Edge, Opera */
   width: 0 !important;
   height: 0 !important;
@@ -345,8 +344,63 @@ html[data-theme="light"].is-ambient-page .director-section,
   gap: 12px !important;
   max-height: 520px !important;
   overflow-y: auto !important;
-  padding-right: 4px !important;
-  scrollbar-width: thin !important;
+  padding-right: 10px !important;
+  scrollbar-width: auto !important;
+  -ms-overflow-style: auto !important;
+}
+.vibe-vertical-list::-webkit-scrollbar {
+  display: block !important;
+  width: 7px !important;
+}
+.vibe-vertical-list::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-radius: 999px !important;
+  margin: 4px 0 !important;
+}
+.vibe-vertical-list::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent, var(--primary)) 65%, rgba(255, 255, 255, 0.35)),
+    color-mix(in srgb, var(--accent, var(--primary)) 38%, rgba(255, 255, 255, 0.2))
+  ) !important;
+  border-radius: 999px !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+}
+.vibe-vertical-list::-webkit-scrollbar-thumb:hover,
+.vibe-vertical-list::-webkit-scrollbar-thumb:active {
+  background: var(--accent, var(--primary)) !important;
+  border-color: rgba(255, 255, 255, 0.32) !important;
+}
+.vibe-vertical-list::-webkit-scrollbar-button {
+  display: none !important;
+}
+
+.vibe-history-strip {
+  scrollbar-width: auto !important;
+  -ms-overflow-style: auto !important;
+}
+.vibe-history-strip::-webkit-scrollbar {
+  display: block !important;
+  height: 5px !important;
+}
+.vibe-history-strip::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05) !important;
+  border-radius: 999px !important;
+}
+.vibe-history-strip::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent, var(--primary)) 55%, rgba(255, 255, 255, 0.28)) !important;
+  border-radius: 999px !important;
+}
+.vibe-history-strip::-webkit-scrollbar-thumb:hover {
+  background: var(--accent, var(--primary)) !important;
+}
+
+@supports (-moz-appearance: none) {
+  .vibe-vertical-list,
+  .vibe-history-strip {
+    scrollbar-width: thin !important;
+    scrollbar-color: color-mix(in srgb, var(--accent, var(--primary)) 60%, rgba(255, 255, 255, 0.3)) rgba(255, 255, 255, 0.05) !important;
+  }
 }
 .vibe-vertical-card {
   display: flex !important;

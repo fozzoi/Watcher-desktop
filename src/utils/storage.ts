@@ -13,6 +13,8 @@ const LIBRARY_KEYS = new Set([
   "watcher.chat.conversations.v1",
   "watcher.chat.userMemory.v1",
   "watcher.chat.aiName.v1",
+  "watcher.detail.chats.v1",
+  "watcher.detail.vibes.v1",
 ]);
 
 // Only list keys are diffed by syncManager.queueLocalChange; progress & chat use dedicated handlers.
