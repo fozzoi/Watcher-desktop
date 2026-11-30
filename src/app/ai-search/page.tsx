@@ -7,7 +7,7 @@ import {
   Sparkles, Send, Plus, Trash2, MessageSquare, Bot, User, 
   Film, Star, Award, ChevronRight, ChevronLeft, RefreshCw, 
   Layers, Check, CheckCheck, Search, Menu, X, ArrowLeft,
-  Clock, Flame, HelpCircle
+  Clock, Flame, HelpCircle, Heart, Eye
 } from 'lucide-react';
 import { 
   fetchChatGemini, 
@@ -15,6 +15,8 @@ import {
   searchPeople, 
   getImageUrl, 
   buildDetailUrl,
+  cleanTitleAndExtractYear,
+  updateUserMemoryWithAi,
   TMDBResult, 
   TMDBPerson 
 } from '@/utils/tmdb';
@@ -25,9 +27,10 @@ import {
   deleteConversation, 
   titleFromFirstMessage, 
   getUserMemory, 
+  setUserMemory,
   getAiName 
 } from '@/utils/chatStorage';
-import { getUserPreferences } from '@/utils/userPreferences';
+import { getUserPreferences, LANGUAGE_OPTIONS, GENRE_OPTIONS } from '@/utils/userPreferences';
 import { AsyncStorage } from '@/utils/storage';
 import '@/utils/syncManager';
 import { Split } from 'loading-dev';
@@ -35,15 +38,30 @@ import { Split } from 'loading-dev';
 interface ChatMessage {
   id: string;
   role: 'user' | 'bot';
-  kind: 'text' | 'movies' | 'actors' | 'table' | 'list' | 'error';
+  kind: 'text' | 'movies' | 'movie_detail' | 'actors' | 'table' | 'list' | 'error';
   text?: string;
   movies?: TMDBResult[];
+  movie?: TMDBResult;
+  titles?: string[];
   actors?: TMDBPerson[];
   tableHeaders?: string[];
   tableRows?: (string | number)[][];
   listItems?: { title: string; subtitle?: string; value?: string; tag?: string }[];
   listTitle?: string;
   timestamp?: number;
+}
+
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const tokens = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
+  return tokens.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={idx}>{part.slice(1, -1)}</em>;
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 const STARTER_PROMPTS = [
@@ -68,6 +86,59 @@ export default function AiChatPage() {
   const [userMemory, setUserMemoryState] = useState('');
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showPromptsStrip, setShowPromptsStrip] = useState(false);
+  const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
+  const [watchlistIds, setWatchlistIds] = useState<Set<number>>(new Set());
+  const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
+
+  const refreshLibraryBadges = useCallback(async () => {
+    try {
+      const [hStr, wStr] = await Promise.all([
+        AsyncStorage.getItem('history'),
+        AsyncStorage.getItem('watchlist'),
+      ]);
+      const hList = hStr ? JSON.parse(hStr) : [];
+      const wList = wStr ? JSON.parse(wStr) : [];
+      setWatchedIds(new Set(Array.isArray(hList) ? hList.map((i: any) => Number(i?.id)).filter(Number.isFinite) : []));
+      setWatchlistIds(new Set(Array.isArray(wList) ? wList.map((i: any) => Number(i?.id)).filter(Number.isFinite) : []));
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    void refreshLibraryBadges();
+    const onLibChange = () => { void refreshLibraryBadges(); };
+    window.addEventListener('watcher_local_library_changed', onLibChange);
+    window.addEventListener('watcher_cloud_synced', onLibChange);
+    window.addEventListener('focus', onLibChange);
+    return () => {
+      window.removeEventListener('watcher_local_library_changed', onLibChange);
+      window.removeEventListener('watcher_cloud_synced', onLibChange);
+      window.removeEventListener('focus', onLibChange);
+    };
+  }, [refreshLibraryBadges]);
+
+  const handleToggleWatchlist = useCallback(async (item: TMDBResult, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      const raw = await AsyncStorage.getItem('watchlist');
+      let list: any[] = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) list = [];
+      const targetId = Number(item.id);
+      const isTv = item.media_type === 'tv' || Boolean(item.first_air_date && !item.release_date);
+      const mediaType = item.media_type || (isTv ? 'tv' : 'movie');
+      if (list.some((i) => Number(i?.id) === targetId)) {
+        list = list.filter((i) => Number(i?.id) !== targetId);
+      } else {
+        const now = Date.now();
+        list = [
+          { ...item, id: targetId, media_type: mediaType, added_at: now, created_at: now },
+          ...list.filter((i) => Number(i?.id) !== targetId),
+        ];
+      }
+      await AsyncStorage.setItem('watchlist', JSON.stringify(list));
+      setWatchlistIds(new Set(list.map((i) => Number(i?.id)).filter(Number.isFinite)));
+    } catch {}
+  }, []);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesListRef = useRef<HTMLDivElement>(null);
@@ -256,36 +327,77 @@ export default function AiChatPage() {
         getUserPreferences(),
       ]);
 
-      const watchlistTitles = (wStr ? JSON.parse(wStr) : []).map((i: any) => i.title || i.name);
-      const watchedTitles = (hStr ? JSON.parse(hStr) : []).map((i: any) => i.title || i.name);
+      const wRaw = wStr ? JSON.parse(wStr) : [];
+      const hRaw = hStr ? JSON.parse(hStr) : [];
+      const watchlistCollections = (Array.isArray(wRaw) ? wRaw : [])
+        .filter((i: any) => i?.media_type === 'collection')
+        .map((i: any) => i.name || i.title)
+        .filter(Boolean);
+      const watchlistTitles = (Array.isArray(wRaw) ? wRaw : [])
+        .filter((i: any) => i?.media_type !== 'collection')
+        .map((i: any) => i.title || i.name)
+        .filter(Boolean);
+      const watchedTitles = (Array.isArray(hRaw) ? hRaw : [])
+        .map((i: any) => i.title || i.name)
+        .filter(Boolean);
 
-      const historyFormatted = newMsgList.slice(-6).map(m => ({
-        role: m.role,
-        kind: m.kind,
-        text: m.text,
-      }));
+      const enrichedPrefs = prefs ? {
+        ...prefs,
+        languageNames: (prefs.languages || [])
+          .map((code: string) => LANGUAGE_OPTIONS.find((l) => l.code === code)?.label || code)
+          .filter(Boolean),
+        genreNames: (prefs.genreIds || [])
+          .map((id: number) => GENRE_OPTIONS.find((g) => g.id === id)?.label)
+          .filter(Boolean),
+      } : null;
 
+      const historyFormatted = newMsgList
+        .filter((m) => m.kind !== 'error')
+        .slice(-8)
+        .map((m) => ({
+          role: m.role,
+          kind: m.kind,
+          text: m.text,
+          movies: m.movies,
+          actors: m.actors,
+          movie: m.movie,
+          title: m.listTitle,
+        }));
+
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
       const reply = await fetchChatGemini(
         textToSend,
         historyFormatted,
         userMemory,
         watchedTitles,
         watchlistTitles,
-        [],
-        prefs
+        watchlistCollections,
+        enrichedPrefs,
+        tz
       );
 
       const botMsgId = 'msg_' + (Date.now() + 1);
       const botTimestamp = Date.now();
       let botMessage: ChatMessage;
 
-      if (reply.kind === 'movies' && reply.movies) {
+      if (reply.kind === 'movies') {
         botMessage = {
           id: botMsgId,
           role: 'bot',
           kind: 'movies',
           text: reply.text,
-          movies: reply.movies,
+          movies: Array.isArray(reply.movies) ? reply.movies : [],
+          titles: Array.isArray(reply.titles) ? reply.titles : [],
+          timestamp: botTimestamp,
+        };
+      } else if (reply.kind === 'movie_detail') {
+        botMessage = {
+          id: botMsgId,
+          role: 'bot',
+          kind: 'movie_detail',
+          text: reply.text,
+          movie: reply.movie || undefined,
+          titles: reply.title ? [reply.title] : [],
           timestamp: botTimestamp,
         };
       } else if (reply.kind === 'actors' && reply.actors) {
@@ -346,6 +458,16 @@ export default function AiChatPage() {
       const freshList = await listConversations();
       setConversations(freshList);
       setActiveConvoId(convoId);
+
+      // Learn persistent preferences in the background without blocking chat
+      void updateUserMemoryWithAi(userMemory, textToSend)
+        .then((updatedMem) => {
+          if (updatedMem && updatedMem.trim() && updatedMem.trim() !== userMemory.trim()) {
+            void setUserMemory(updatedMem);
+            setUserMemoryState(updatedMem.trim());
+          }
+        })
+        .catch(() => {});
 
     } catch (err: any) {
       console.error('Chat error:', err);
@@ -593,9 +715,17 @@ export default function AiChatPage() {
           ) : (
             /* Messages List */
             <div className="messages-list" ref={messagesListRef}>
-              {messages.map((msg) => (
+              {messages.map((msg) => {
+                const hasRichPayload = Boolean(
+                  (msg.kind === 'movies' && ((msg.movies && msg.movies.length > 0) || (msg.titles && msg.titles.length > 0))) ||
+                  (msg.kind === 'movie_detail' && (msg.movie || (msg.titles && msg.titles.length > 0))) ||
+                  (msg.kind === 'actors' && msg.actors && msg.actors.length > 0) ||
+                  (msg.kind === 'table' && msg.tableRows && msg.tableRows.length > 0) ||
+                  (msg.kind === 'list' && msg.listItems && msg.listItems.length > 0)
+                );
+                return (
                 <div key={msg.id} className={`chat-message-row ${msg.role}`}>
-                  <div className="message-bubble-container">
+                  <div className={`message-bubble-container ${hasRichPayload ? 'has-rich-payload' : ''}`}>
                     {/* Bot Sender Name */}
                     {msg.role === 'bot' && (
                       <div className="bot-sender-badge">
@@ -608,44 +738,169 @@ export default function AiChatPage() {
                     {msg.text && (
                       <div className="bubble-text">
                         {msg.text.split('\n').map((paragraph, i) => (
-                          <p key={i}>{paragraph}</p>
+                          <p key={i}>{renderInlineMarkdown(paragraph)}</p>
                         ))}
                       </div>
                     )}
 
                     {/* Movie Cards Payload */}
-                    {msg.kind === 'movies' && msg.movies && (
+                    {msg.kind === 'movies' && msg.movies && msg.movies.length > 0 && (
                       <div className="media-results-wrapper">
                         <div className="media-results-grid">
-                          {msg.movies.map((m) => (
-                            <Link 
-                              key={m.id} 
-                              href={buildDetailUrl(m)}
-                              className="chat-movie-card"
+                          {msg.movies.map((m) => {
+                            const isWatched = watchedIds.has(Number(m.id));
+                            const isSaved = watchlistIds.has(Number(m.id));
+                            const isTv = m.media_type === 'tv' || Boolean(m.first_air_date && !m.release_date);
+                            const posterKey = `${msg.id}-${m.id}`;
+                            const showImg = Boolean(m.poster_path) && !failedPosters[posterKey];
+                            return (
+                              <Link
+                                key={`${m.media_type || 'm'}-${m.id}`}
+                                href={buildDetailUrl(m)}
+                                className="chat-movie-card"
+                              >
+                                <div className="card-poster-wrapper">
+                                  {showImg ? (
+                                    <img
+                                      src={getImageUrl(m.poster_path, 'w300')}
+                                      alt={m.title || m.name || ''}
+                                      className="card-poster"
+                                      loading="lazy"
+                                      onError={() => setFailedPosters((prev) => ({ ...prev, [posterKey]: true }))}
+                                    />
+                                  ) : (
+                                    <div className="card-poster-fallback">
+                                      <Film size={24} />
+                                    </div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className={`card-save-btn ${isSaved ? 'saved' : ''}`}
+                                    title={isSaved ? 'Remove from Watchlist' : 'Add to Watchlist'}
+                                    onClick={(e) => handleToggleWatchlist(m, e)}
+                                  >
+                                    <Heart size={12} fill={isSaved ? '#e50914' : 'none'} stroke={isSaved ? '#e50914' : '#ffffff'} />
+                                  </button>
+                                  {m.vote_average ? (
+                                    <span className="card-rating-badge">
+                                      <Star size={10} fill="#f59e0b" stroke="#f59e0b" />
+                                      {Number(m.vote_average).toFixed(1)}
+                                    </span>
+                                  ) : null}
+                                  {isWatched && (
+                                    <span className="card-watched-badge" title="Already watched">
+                                      <Eye size={10} />
+                                      <span>Watched</span>
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="card-details">
+                                  <h4 className="card-title" title={m.title || m.name}>{m.title || m.name}</h4>
+                                  <div className="card-meta-sub">
+                                    <span className="card-year">
+                                      {(m.release_date || m.first_air_date || '').substring(0, 4)}
+                                    </span>
+                                    <span className="card-type-pill">{isTv ? 'TV' : 'Movie'}</span>
+                                  </div>
+                                </div>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Fallback Title Pills when TMDB resolution returned empty */}
+                    {msg.kind === 'movies' && (!msg.movies || msg.movies.length === 0) && msg.titles && msg.titles.length > 0 && (
+                      <div className="fallback-titles-list">
+                        {msg.titles.map((rawTitle, idx) => {
+                          const { cleanTitle, year } = cleanTitleAndExtractYear(rawTitle);
+                          return (
+                            <Link
+                              key={`${rawTitle}-${idx}`}
+                              href={`/search?q=${encodeURIComponent(cleanTitle)}`}
+                              className="fallback-title-pill"
                             >
-                              <div className="card-poster-wrapper">
-                                <img 
-                                  src={getImageUrl(m.poster_path, 'w300')} 
-                                  alt={m.title || m.name || ''} 
-                                  className="card-poster" 
-                                  loading="lazy" 
-                                />
-                                {m.vote_average ? (
-                                  <span className="card-rating-badge">
-                                    <Star size={10} fill="#f59e0b" stroke="#f59e0b" />
-                                    {m.vote_average.toFixed(1)}
-                                  </span>
-                                ) : null}
+                              <Film size={13} />
+                              <span>{cleanTitle}{year ? ` (${year})` : ''}</span>
+                            </Link>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Single Movie Spotlight Payload */}
+                    {msg.kind === 'movie_detail' && msg.movie && msg.movie.id && (() => {
+                      const m = msg.movie;
+                      const isWatched = watchedIds.has(Number(m.id));
+                      const isSaved = watchlistIds.has(Number(m.id));
+                      const isTv = m.media_type === 'tv' || Boolean(m.first_air_date && !m.release_date);
+                      const posterKey = `${msg.id}-spot-${m.id}`;
+                      const showImg = Boolean(m.poster_path) && !failedPosters[posterKey];
+                      return (
+                        <Link href={buildDetailUrl(m)} className="chat-movie-spotlight">
+                          <div className="spotlight-poster-box">
+                            {showImg ? (
+                              <img
+                                src={getImageUrl(m.poster_path, 'w300')}
+                                alt={m.title || m.name || ''}
+                                className="card-poster"
+                                loading="lazy"
+                                onError={() => setFailedPosters((prev) => ({ ...prev, [posterKey]: true }))}
+                              />
+                            ) : (
+                              <div className="card-poster-fallback">
+                                <Film size={24} />
                               </div>
-                              <div className="card-details">
-                                <h4 className="card-title">{m.title || m.name}</h4>
-                                <span className="card-year">
+                            )}
+                          </div>
+                          <div className="spotlight-info">
+                            <div className="spotlight-header-row">
+                              <h4 className="spotlight-title">{m.title || m.name}</h4>
+                              <button
+                                type="button"
+                                className={`spotlight-save-btn ${isSaved ? 'saved' : ''}`}
+                                title={isSaved ? 'Remove from Watchlist' : 'Add to Watchlist'}
+                                onClick={(e) => handleToggleWatchlist(m, e)}
+                              >
+                                <Heart size={14} fill={isSaved ? '#e50914' : 'none'} stroke={isSaved ? '#e50914' : 'currentColor'} />
+                              </button>
+                            </div>
+                            <div className="spotlight-meta-row">
+                              {m.vote_average ? (
+                                <span className="spotlight-badge rating">
+                                  <Star size={11} fill="#f59e0b" stroke="#f59e0b" />
+                                  {Number(m.vote_average).toFixed(1)}
+                                </span>
+                              ) : null}
+                              {(m.release_date || m.first_air_date) && (
+                                <span className="spotlight-badge">
                                   {(m.release_date || m.first_air_date || '').substring(0, 4)}
                                 </span>
-                              </div>
-                            </Link>
-                          ))}
-                        </div>
+                              )}
+                              <span className="spotlight-badge">{isTv ? 'TV' : 'Movie'}</span>
+                              {isWatched && (
+                                <span className="spotlight-badge watched">
+                                  <Eye size={10} />
+                                  Watched
+                                </span>
+                              )}
+                            </div>
+                            {m.overview && <p className="spotlight-overview">{m.overview}</p>}
+                          </div>
+                        </Link>
+                      );
+                    })()}
+
+                    {msg.kind === 'movie_detail' && !msg.movie && msg.titles && msg.titles[0] && (
+                      <div className="fallback-titles-list">
+                        <Link
+                          href={`/search?q=${encodeURIComponent(cleanTitleAndExtractYear(msg.titles[0]).cleanTitle)}`}
+                          className="fallback-title-pill"
+                        >
+                          <Film size={13} />
+                          <span>{msg.titles[0]}</span>
+                        </Link>
                       </div>
                     )}
 
@@ -729,7 +984,8 @@ export default function AiChatPage() {
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
 
               {/* Bot Typing Bubble */}
               {loading && (
@@ -1563,6 +1819,11 @@ export default function AiChatPage() {
           gap: 6px;
         }
 
+        .message-bubble-container.has-rich-payload {
+          width: min(700px, 88%);
+          max-width: 90%;
+        }
+
         /* User Message Bubble (WhatsApp styled green/crimson) */
         .chat-message-row.user .message-bubble-container {
           background: #005c4b;
@@ -1689,12 +1950,63 @@ export default function AiChatPage() {
           width: 100%;
           aspect-ratio: 2/3;
           background: #11141a;
+          overflow: hidden;
         }
 
         .card-poster {
           width: 100%;
           height: 100%;
           object-fit: cover;
+          display: block;
+        }
+
+        .card-poster-fallback {
+          width: 100%;
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          color: rgba(255, 255, 255, 0.35);
+          background: rgba(255, 255, 255, 0.04);
+        }
+
+        .card-save-btn {
+          position: absolute;
+          top: 6px;
+          left: 6px;
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: rgba(0, 0, 0, 0.65);
+          backdrop-filter: blur(8px);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          cursor: pointer;
+          z-index: 2;
+          transition: transform 0.15s ease, background 0.15s ease;
+        }
+
+        .card-save-btn:hover {
+          transform: scale(1.1);
+          background: rgba(0, 0, 0, 0.85);
+        }
+
+        .card-watched-badge {
+          position: absolute;
+          bottom: 6px;
+          left: 6px;
+          display: inline-flex;
+          align-items: center;
+          gap: 3px;
+          padding: 2px 6px;
+          border-radius: 5px;
+          background: rgba(34, 197, 94, 0.88);
+          color: #052e16;
+          font-size: 9.5px;
+          font-weight: 800;
+          letter-spacing: 0.2px;
         }
 
         .card-rating-badge {
@@ -1726,6 +2038,25 @@ export default function AiChatPage() {
           text-overflow: ellipsis;
         }
 
+        .card-meta-sub {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          margin-top: 2px;
+        }
+
+        .card-type-pill {
+          font-size: 9.5px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.4px;
+          padding: 1px 5px;
+          border-radius: 4px;
+          background: rgba(255, 255, 255, 0.08);
+          color: rgba(245, 245, 247, 0.7);
+        }
+
         .card-year {
           font-size: 10.5px;
           color: rgba(245, 245, 247, 0.5);
@@ -1734,6 +2065,146 @@ export default function AiChatPage() {
         [data-theme="light"] .card-year,
         :global([data-theme="light"]) .card-year {
           color: #667781;
+        }
+
+        [data-theme="light"] .card-type-pill,
+        :global([data-theme="light"]) .card-type-pill {
+          background: rgba(0, 0, 0, 0.06);
+          color: #4b5563;
+        }
+
+        .fallback-titles-list {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          margin-top: 4px;
+        }
+
+        .fallback-title-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 6px 11px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.07);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          font-size: 12.5px;
+          font-weight: 600;
+          color: inherit;
+          text-decoration: none;
+          transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .fallback-title-pill:hover {
+          border-color: #e50914;
+          background: rgba(229, 9, 20, 0.12);
+        }
+
+        .chat-movie-spotlight {
+          display: flex;
+          gap: 12px;
+          padding: 10px;
+          border-radius: 12px;
+          background: rgba(0, 0, 0, 0.25);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          text-decoration: none;
+          color: inherit;
+          margin-top: 4px;
+          transition: border-color 0.15s ease, transform 0.15s ease;
+        }
+
+        .chat-movie-spotlight:hover {
+          border-color: #e50914;
+          transform: translateY(-1px);
+        }
+
+        [data-theme="light"] .chat-movie-spotlight,
+        :global([data-theme="light"]) .chat-movie-spotlight {
+          background: #f0f2f5;
+          border-color: rgba(0, 0, 0, 0.08);
+        }
+
+        .spotlight-poster-box {
+          width: 84px;
+          min-width: 84px;
+          height: 126px;
+          border-radius: 8px;
+          overflow: hidden;
+          background: #11141a;
+        }
+
+        .spotlight-info {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          gap: 6px;
+        }
+
+        .spotlight-header-row {
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 8px;
+        }
+
+        .spotlight-title {
+          font-size: 14.5px;
+          font-weight: 700;
+          margin: 0;
+        }
+
+        .spotlight-save-btn {
+          background: transparent;
+          border: none;
+          cursor: pointer;
+          padding: 4px;
+          color: rgba(255, 255, 255, 0.75);
+          flex-shrink: 0;
+        }
+
+        [data-theme="light"] .spotlight-save-btn,
+        :global([data-theme="light"]) .spotlight-save-btn {
+          color: #4b5563;
+        }
+
+        .spotlight-meta-row {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+
+        .spotlight-badge {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          padding: 2px 7px;
+          border-radius: 5px;
+          font-size: 11px;
+          font-weight: 600;
+          background: rgba(255, 255, 255, 0.08);
+        }
+
+        .spotlight-badge.rating {
+          background: rgba(245, 158, 11, 0.16);
+          color: #fbbf24;
+        }
+
+        .spotlight-badge.watched {
+          background: rgba(34, 197, 94, 0.18);
+          color: #4ade80;
+        }
+
+        .spotlight-overview {
+          font-size: 12px;
+          line-height: 1.45;
+          opacity: 0.78;
+          margin: 0;
+          display: -webkit-box;
+          -webkit-line-clamp: 3;
+          -webkit-box-orient: vertical;
+          overflow: hidden;
         }
 
         /* Actors Grid */
@@ -2120,6 +2591,15 @@ export default function AiChatPage() {
 
           .message-bubble-container {
             max-width: 92%;
+          }
+
+          .message-bubble-container.has-rich-payload {
+            width: 100%;
+            max-width: 96%;
+          }
+
+          .media-results-grid {
+            grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
           }
 
           .chat-input-bar {

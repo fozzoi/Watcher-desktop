@@ -994,8 +994,99 @@ export const getTrailers = async (id: number, mediaType: "movie" | "tv"): Promis
 export const searchTMDB = async (query: string, page: number = 1): Promise<TMDBResult[]> => {
   try {
     const data = await fetchWithCache("/search/multi", { query, page });
-    return data.results.map((item: any) => formatBasicItemData(item));
+    const list = Array.isArray(data?.results) ? data.results : [];
+    return list
+      .filter((item: any) => item && item.id && item.media_type !== 'person')
+      .map((item: any) => formatBasicItemData(item));
   } catch (error) { return []; }
+};
+
+export const cleanTitleAndExtractYear = (rawTitle: string): { cleanTitle: string; year?: string } => {
+  if (!rawTitle || typeof rawTitle !== 'string') return { cleanTitle: '' };
+
+  let cleaned = rawTitle.replace(/^[\d]+[\.\)]\s*/, '').replace(/^[-•*]\s*/, '').trim();
+  cleaned = cleaned.replace(/[*_`]/g, '').trim();
+
+  let year: string | undefined;
+  const yearMatch = cleaned.match(/[\(\[]\s*(\b(?:19|20)\d{2}\b)\s*[\)\]]/);
+  if (yearMatch) {
+    year = yearMatch[1];
+    cleaned = cleaned.replace(/[\(\[]\s*\b(?:19|20)\d{2}\b\s*[\)\]]/, '').trim();
+  }
+
+  cleaned = cleaned.replace(/^["'“‘]+/, '').replace(/["'”’]+$/, '').trim();
+  cleaned = cleaned.replace(/[-–—:]\s*$/, '').trim();
+
+  return { cleanTitle: cleaned || rawTitle.trim(), year };
+};
+
+export const resolveMovieFromTitle = async (rawTitle: string): Promise<TMDBResult | null> => {
+  if (!rawTitle || typeof rawTitle !== 'string') return null;
+  const { cleanTitle, year } = cleanTitleAndExtractYear(rawTitle);
+  if (!cleanTitle) return null;
+
+  const pickBest = (candidates: TMDBResult[]): TMDBResult | null => {
+    if (!candidates.length) return null;
+    if (year) {
+      const exactYearWithPoster = candidates.find((m) => {
+        const y = (m.release_date || m.first_air_date || '').slice(0, 4);
+        return y === year && Boolean(m.poster_path || m.backdrop_path);
+      });
+      if (exactYearWithPoster) return exactYearWithPoster;
+      const exactYear = candidates.find((m) => {
+        const y = (m.release_date || m.first_air_date || '').slice(0, 4);
+        return y === year;
+      });
+      if (exactYear) return exactYear;
+    }
+    return candidates.find((m) => m.poster_path) || candidates[0] || null;
+  };
+
+  try {
+    let results = await searchTMDB(cleanTitle);
+
+    // Search specific movie & TV endpoints with optional year if /search/multi missed it
+    if (results.length === 0) {
+      const [movieRes, tvRes] = await Promise.all([
+        fetchWithCache('/search/movie', {
+          query: cleanTitle,
+          ...(year ? { year } : {}),
+          page: 1,
+        }).catch(() => ({ results: [] })),
+        fetchWithCache('/search/tv', {
+          query: cleanTitle,
+          ...(year ? { first_air_date_year: year } : {}),
+          page: 1,
+        }).catch(() => ({ results: [] })),
+      ]);
+      const movieList = (Array.isArray(movieRes?.results) ? movieRes.results : []).map((item: any) => ({
+        ...formatBasicItemData(item),
+        media_type: 'movie' as const,
+      }));
+      const tvList = (Array.isArray(tvRes?.results) ? tvRes.results : []).map((item: any) => ({
+        ...formatBasicItemData(item),
+        media_type: 'tv' as const,
+      }));
+      results = [...movieList, ...tvList];
+    }
+
+    // Fallback to raw title if stripped string differed
+    if (results.length === 0 && cleanTitle !== rawTitle.trim()) {
+      results = await searchTMDB(rawTitle.trim());
+    }
+
+    // Subtitle / colon split fallback (e.g. "Kubo: Two Strings" -> "Kubo")
+    if (results.length === 0 && (cleanTitle.includes(':') || cleanTitle.includes(' - '))) {
+      const primaryPart = cleanTitle.split(/[:\-]/)[0].trim();
+      if (primaryPart.length > 2) {
+        results = await searchTMDB(primaryPart);
+      }
+    }
+
+    return pickBest(results);
+  } catch {
+    return null;
+  }
 };
 
 export const getCollectionDetails = async (collectionId: number): Promise<TMDBCollectionDetails | null> => {
@@ -1525,12 +1616,12 @@ export const getGeminiRecommendations = async (userPrompt: string): Promise<TMDB
     if (!response.data.results || response.data.results.length === 0) return [];
 
     const moviePromises = response.data.results.map(async (item: any) => {
-      const results = await searchTMDB(item.title);
-      return results.find(m => m.poster_path) || null;
+      const rawQuery = item?.year ? `${item.title} (${item.year})` : item?.title;
+      return await resolveMovieFromTitle(rawQuery);
     });
 
     const movies = await Promise.all(moviePromises);
-    return movies.filter((m): m is TMDBResult => m !== null);
+    return movies.filter((m): m is TMDBResult => m !== null && Boolean(m.poster_path));
 
   } catch (error: any) {
     console.error("AI Proxy Error:", error.message);
@@ -1565,12 +1656,12 @@ export const getGeminiMoviesSimilarTo = async (
     if (!response.data.results || response.data.results.length === 0) return [];
 
     const moviePromises = response.data.results.map(async (item: any) => {
-      const results = await searchTMDB(item.title);
-      return results.find(m => m.poster_path) || null;
+      const rawQuery = item?.year ? `${item.title} (${item.year})` : item?.title;
+      return await resolveMovieFromTitle(rawQuery);
     });
 
     const movies = await Promise.all(moviePromises);
-    const validMovies = movies.filter((m): m is TMDBResult => m !== null);
+    const validMovies = movies.filter((m): m is TMDBResult => m !== null && Boolean(m.poster_path));
     
     aiCache.set(cacheKey, { data: validMovies, timestamp: Date.now() });
     return validMovies;
@@ -1610,35 +1701,44 @@ export const fetchChatGemini = async (
   watchedTitles: string[] = [],
   watchlistTitles: string[] = [],
   watchlistCollections: string[] = [],
-  userPreferences: any = null
+  userPreferences: any = null,
+  timezone?: string
 ): Promise<any> => {
   try {
+    const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const token = await AsyncStorage.getItem('watcher_auth_token').catch(() => null);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
     const response = await axios.post('https://watcher-api-rho.vercel.app/api/gemini', {
       action: 'chat',
       message,
       history,
       userMemory,
-      watchedTitles,
-      watchlistTitles,
-      watchlistCollections,
+      watchedTitles: Array.isArray(watchedTitles) ? watchedTitles.slice(0, 50) : [],
+      watchlistTitles: Array.isArray(watchlistTitles) ? watchlistTitles.slice(0, 100) : [],
+      watchlistCollections: Array.isArray(watchlistCollections) ? watchlistCollections.slice(0, 30) : [],
       userPreferences,
+      timezone: tz,
       customApiKey: GLOBAL_CONFIG.customApiKey,
-    });
+    }, { headers, timeout: 60000 });
 
     let reply = response.data?.reply || { kind: 'text', text: "I'm not sure how to answer that." };
 
     if (typeof reply === 'string') {
-      try { reply = JSON.parse(reply); } catch {}
+      const stripped = reply.trim().replace(/^```(?:json|JSON)?\s*/, '').replace(/\s*```$/, '').trim();
+      try { reply = JSON.parse(stripped); } catch {}
     }
 
-    if (reply?.kind === 'text' && typeof reply.text === 'string' && reply.text.trim().startsWith('{')) {
+    if (reply?.kind === 'text' && typeof reply.text === 'string' && /"kind"\s*:/.test(reply.text)) {
+      const stripped = reply.text.trim().replace(/^```(?:json|JSON)?\s*/, '').replace(/\s*```$/, '').trim();
       try {
-        const parsed = JSON.parse(reply.text.trim());
+        const parsed = JSON.parse(stripped);
         if (parsed && typeof parsed === 'object' && parsed.kind) {
           reply = parsed;
         }
       } catch {
-        const match = reply.text.match(/\{[\s\S]*\}/);
+        const match = stripped.match(/\{[\s\S]*\}/);
         if (match) {
           try {
             const parsed = JSON.parse(match[0]);
@@ -1652,21 +1752,32 @@ export const fetchChatGemini = async (
 
     if (reply.kind === 'movies' && Array.isArray(reply.titles) && reply.titles.length > 0) {
       const moviePromises = reply.titles.map(async (t: string) => {
-        try {
-          const results = await searchTMDB(t);
-          return results.find((m) => m.poster_path) || results[0] || null;
-        } catch {
-          return null;
-        }
+        const { cleanTitle } = cleanTitleAndExtractYear(t);
+        const existing = (reply.movies || []).find(
+          (m: any) =>
+            m &&
+            m.id &&
+            m.poster_path &&
+            (m.title?.toLowerCase() === cleanTitle.toLowerCase() ||
+              m.name?.toLowerCase() === cleanTitle.toLowerCase() ||
+              m.title?.toLowerCase() === t.toLowerCase()),
+        );
+        if (existing) return existing;
+        return await resolveMovieFromTitle(t);
       });
       const resolvedMovies = await Promise.all(moviePromises);
-      reply.movies = resolvedMovies.filter(Boolean);
+      const uniqueById = new Map<number, TMDBResult>();
+      for (const m of resolvedMovies) {
+        if (m && m.id && !uniqueById.has(m.id)) uniqueById.set(m.id, m);
+      }
+      reply.movies = Array.from(uniqueById.values());
     }
 
     if (reply.kind === 'actors' && Array.isArray(reply.names) && reply.names.length > 0) {
       const actorPromises = reply.names.map(async (n: string) => {
         try {
-          const results = await searchPeople(n, 1);
+          const cleanName = n.replace(/^[\d]+[\.\)]\s*/, '').replace(/[*_`]/g, '').trim();
+          const results = await searchPeople(cleanName, 1);
           return results[0] || null;
         } catch {
           return null;
@@ -1677,12 +1788,7 @@ export const fetchChatGemini = async (
     }
 
     if (reply.kind === 'movie_detail' && reply.title) {
-      try {
-        const results = await searchTMDB(reply.title);
-        reply.movie = results.find((m) => m.poster_path) || results[0] || null;
-      } catch {
-        reply.movie = null;
-      }
+      reply.movie = await resolveMovieFromTitle(reply.title);
     }
 
     return reply;
