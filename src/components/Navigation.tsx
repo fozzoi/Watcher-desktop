@@ -7,8 +7,10 @@ import { useTheme } from 'next-themes';
 import { useAuth } from '@/context/AuthContext';
 import { 
   Compass, Search, Bookmark, Sparkles, Settings,
-  ChevronLeft, ChevronRight, Sun, Moon, Monitor, BarChart3, Cloud, Download
+  ChevronLeft, ChevronRight, Sun, Moon, Monitor, BarChart3, Cloud, Download, HardDriveDownload
 } from 'lucide-react';
+import { isTauriApp } from '@/utils/tauriUpdater';
+import { getTorrentDownloads, hasExtensionMarker } from '@/utils/torrentManager';
 
 interface NavItem {
   name: string;
@@ -29,9 +31,47 @@ export default function Navigation() {
   const [collapsed, setCollapsed] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
+  const [activeDownloadsCount, setActiveDownloadsCount] = useState(0);
   const lastScrollY = useRef(0);
 
   useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    let active = true;
+
+    const refreshDownloadBadge = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (isTauriApp() || hasExtensionMarker()) {
+        try {
+          const snap = await getTorrentDownloads();
+          if (active) setActiveDownloadsCount(snap.ready ? snap.active_count : 0);
+        } catch {
+          if (active) setActiveDownloadsCount(0);
+        }
+      } else if (active) {
+        setActiveDownloadsCount(0);
+      }
+    };
+
+    refreshDownloadBadge();
+    const handleTorrentChange = () => {
+      void refreshDownloadBadge();
+    };
+    window.addEventListener('watcher_torrents_changed', handleTorrentChange);
+    window.addEventListener('watcher_extension_ready', handleTorrentChange);
+    const interval = window.setInterval(() => {
+      if (isTauriApp() || hasExtensionMarker()) {
+        void refreshDownloadBadge();
+      }
+    }, 3500);
+
+    return () => {
+      active = false;
+      window.removeEventListener('watcher_torrents_changed', handleTorrentChange);
+      window.removeEventListener('watcher_extension_ready', handleTorrentChange);
+      window.clearInterval(interval);
+    };
+  }, []);
 
   // Listen to scroll for mobile bottom dock hiding/revealing
   useEffect(() => {
@@ -82,8 +122,14 @@ export default function Navigation() {
     {
       label: 'SYSTEM',
       items: [
+        {
+          name: 'Downloads',
+          href: '/downloads',
+          icon: HardDriveDownload,
+          badge: activeDownloadsCount > 0 ? String(activeDownloadsCount) : undefined,
+        },
         { name: 'Settings', href: '/settings', icon: Settings },
-        { name: 'Download', href: '/download', icon: Download },
+        { name: 'Get App', href: '/download', icon: Download },
       ],
     },
   ];
@@ -92,9 +138,9 @@ export default function Navigation() {
     { name: 'Explore', href: '/', icon: Compass },
     { name: 'Search', href: '/search', icon: Search },
     { name: 'Watchlist', href: '/watchlist', icon: Bookmark },
+    { name: 'Downloads', href: '/downloads', icon: HardDriveDownload },
     { name: 'AI', href: '/ai-search', icon: Sparkles },
     { name: 'Settings', href: '/settings', icon: Settings },
-    { name: 'Download', href: '/download', icon: Download },
   ];
 
   const isActive = (path: string) => {

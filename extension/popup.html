@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Watcher Companion</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="head">
+      <img src="icons/48.png" alt="Watcher" class="logo" />
+      <div>
+        <h1>Watcher Companion</h1>
+        <p class="sub">Chrome &amp; Firefox Web Bridge</p>
+      </div>
+    </header>
+
+    <section class="card status-card">
+      <div class="status-row">
+        <span>Active Backend</span>
+        <span id="backendPill" class="pill pending">Checking...</span>
+      </div>
+      <div class="status-row small">
+        <span>Watcher Desktop (127.0.0.1:47392)</span>
+        <span id="desktopStatus" class="val">—</span>
+      </div>
+      <div class="status-row small">
+        <span>qBittorrent WebUI</span>
+        <span id="qbStatus" class="val">—</span>
+      </div>
+    </section>
+
+    <form id="configForm" class="card form-card">
+      <label class="field">
+        <span>Preferred Engine</span>
+        <select id="modeSelect">
+          <option value="auto">Auto (Watcher Desktop first, then qBittorrent)</option>
+          <option value="desktop">Watcher Desktop (Built-in Rust)</option>
+          <option value="qbittorrent">qBittorrent WebUI</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>qBittorrent WebUI URL (optional)</span>
+        <input id="qbUrl" type="text" placeholder="http://127.0.0.1:8080" />
+      </label>
+
+      <div class="row-2">
+        <label class="field">
+          <span>Username</span>
+          <input id="qbUser" type="text" placeholder="admin" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="qbPass" type="password" placeholder="(unchanged)" />
+        </label>
+      </div>
+
+      <button type="submit" id="saveBtn" class="btn-primary">Save &amp; Test Connection</button>
+      <div id="msg" class="msg"></div>
+    </form>
+
+    <footer class="foot">
+      <a href="https://thewatchercom.vercel.app/downloads" target="_blank" rel="noreferrer" class="btn-secondary">
+        Open Watcher Downloads
+      </a>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -34,6 +34,7 @@ import { recordMediaCast } from '@/utils/castIndexer';
 import { useImagePalette, warmPaletteForMedia, AMBIENT_PENDING_BG } from '@/utils/colorExtractor';
 import MovieCard from '@/components/MovieCard';
 import PageLoading from '@/components/PageLoading';
+import TorrentModal from '@/components/TorrentModal';
 import axios from 'axios';
 import { Split } from 'loading-dev';
 
@@ -244,7 +245,6 @@ function DetailContent() {
   const [showTorrentModal, setShowTorrentModal] = useState(false);
   const [torrents, setTorrents] = useState<TorrentResult[]>([]);
   const [torrentLoading, setTorrentLoading] = useState(false);
-  const [copiedMagnet, setCopiedMagnet] = useState<string | null>(null);
 
   // In-Tab Movie AI Chat
   const [movieChatMessages, setMovieChatMessages] = useState<DetailChatMessage[]>([]);
@@ -687,12 +687,6 @@ function DetailContent() {
     } finally {
       setTorrentLoading(false);
     }
-  };
-
-  const handleCopyMagnet = (url: string) => {
-    navigator.clipboard.writeText(url);
-    setCopiedMagnet(url);
-    setTimeout(() => setCopiedMagnet(null), 2000);
   };
 
   const handleCopyShareLink = () => {
@@ -1943,52 +1937,17 @@ function DetailContent() {
 
       {/* Torrent Modal */}
       {showTorrentModal && (
-        <div className="modal-backdrop" onClick={() => setShowTorrentModal(false)}>
-          <div className="torrent-modal-content" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Download size={20} style={{ color: 'var(--accent)' }} />
-                <h3>Torrents for "{titleText}"</h3>
-              </div>
-              <button className="panel-close-btn" onClick={() => setShowTorrentModal(false)}>
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="torrent-modal-body">
-              {torrentLoading ? (
-                <PageLoading label="Loading torrent sources" />
-              ) : torrents.length > 0 ? (
-                <div className="torrent-list">
-                  {torrents.map((t) => (
-                    <div key={t.id} className="torrent-item">
-                      <div className="torrent-meta">
-                        <span className="torrent-name" title={t.name}>{t.name}</span>
-                        <div className="torrent-badges">
-                          <span className="t-badge source">{t.source}</span>
-                          <span className="t-badge size">{t.size}</span>
-                          <span className="t-badge seeds">🟢 {t.seeds} seeds</span>
-                          <span className="t-badge peers">🔴 {t.peers} peers</span>
-                        </div>
-                      </div>
-
-                      <div className="torrent-actions">
-                        <a href={t.url} className="btn-primary" style={{ padding: '6px 12px', fontSize: '12px' }} title="Open Magnet Link">
-                          <Download size={14} /> Magnet
-                        </a>
-                        <button className="btn-secondary" style={{ padding: '6px 10px' }} onClick={() => handleCopyMagnet(t.url)} title="Copy Magnet Link">
-                          {copiedMagnet === t.url ? <Check size={14} color="#30D158" /> : <Copy size={14} />}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="empty-text">No torrent results found. Try adjusting title in search.</p>
-              )}
-            </div>
-          </div>
-        </div>
+        <TorrentModal
+          onClose={() => setShowTorrentModal(false)}
+          titleText={titleText || ''}
+          tmdbId={tmdbId || undefined}
+          mediaType={typeStr}
+          posterPath={movie?.poster_path ?? null}
+          torrents={torrents}
+          setTorrents={setTorrents}
+          loading={torrentLoading}
+          setLoading={setTorrentLoading}
+        />
       )}
 
       {isGalleryMounted &&
@@ -3255,33 +3214,18 @@ function DetailContent() {
           display: flex; align-items: center; justify-content: center;
           z-index: 100; padding: 20px;
         }
-        .trailer-modal-content, .torrent-modal-content {
+        .trailer-modal-content {
           width: 100%;
+          max-width: 860px;
           border-radius: var(--border-radius-md);
           overflow: hidden;
           border: 1px solid var(--tint-border-strong);
           background: color-mix(in srgb, var(--accent) 12%, rgba(14, 14, 18, 0.96));
           color: #fff;
         }
-        .trailer-modal-content { max-width: 860px; }
-        .torrent-modal-content { max-width: 760px; max-height: 80vh; display: flex; flex-direction: column; }
         .modal-header { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--tint-border); }
         .trailer-iframe-container { position: relative; padding-bottom: 56.25%; height: 0; overflow: hidden; }
         .trailer-iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; }
-
-        .torrent-modal-body { padding: 20px; overflow-y: auto; }
-        .torrent-list { display: flex; flex-direction: column; gap: 10px; }
-        .torrent-item {
-          display: flex; justify-content: space-between; align-items: center;
-          padding: 12px 16px; border-radius: 10px; gap: 16px;
-          background: var(--tint);
-          border: 1px solid var(--tint-border);
-        }
-        .torrent-meta { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-        .torrent-name { font-size: 13px; font-weight: 600; }
-        .torrent-badges { display: flex; gap: 8px; flex-wrap: wrap; }
-        .t-badge { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: var(--tint-strong); }
-        .torrent-actions { display: flex; align-items: center; gap: 8px; }
 
         .loading-spinner-container { display: flex; justify-content: center; padding: 80px 0; }
         .spinner {
