@@ -26,4 +26,4 @@ tauri-plugin-log = "2"
 tauri-plugin-updater = "2"
 time = "=0.3.51"
 librqbit = "9.1"
-tokio = { version = "1", features = ["sync", "time", "fs", "net", "io-util"] }
+tokio = { version = "1", features = ["sync", "time", "fs"] }

@@ -6,10 +6,10 @@ import {
   Check,
   Copy,
   Download,
-  ExternalLink,
   FileDown,
   HardDriveDownload,
   Magnet,
+  Play,
   Search,
   X,
 } from 'lucide-react';
@@ -19,13 +19,13 @@ import { openExternalUrl } from '@/utils/browser';
 import { isTauriApp } from '@/utils/tauriUpdater';
 import {
   downloadTorrentFile,
-  ExtensionStatus,
+  buildTorrentStreamUrl,
+  enrichMagnetWithTrackers,
   extractInfoHash,
   extractQualityLabel,
   getErrorMessage,
-  getExtensionStatus,
   getTorrentDownloads,
-  recordWebTorrentHistory,
+  getTorrentFileUrl,
   startTorrentDownload,
   TorrentDownloadItem,
 } from '@/utils/torrentManager';
@@ -59,7 +59,6 @@ export default function TorrentModal({
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const inTauri = mounted && isTauriApp();
 
-  const [extStatus, setExtStatus] = useState<ExtensionStatus | null>(null);
   const [searchInput, setSearchInput] = useState(titleText);
   const [qualityFilter, setQualityFilter] = useState<QualityFilter>('ALL');
   const [copiedMagnet, setCopiedMagnet] = useState<string | null>(null);
@@ -68,22 +67,8 @@ export default function TorrentModal({
   const [activeByHash, setActiveByHash] = useState<Record<string, TorrentDownloadItem>>({});
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const canDownloadInApp = Boolean(
-    inTauri || (extStatus?.installed && extStatus.activeBackend !== 'none')
-  );
-
   const refreshActiveDownloads = useCallback(async () => {
-    const runningInTauri = isTauriApp();
-    let status: ExtensionStatus | null = null;
-    if (!runningInTauri) {
-      status = await getExtensionStatus(false);
-      setExtStatus(status);
-    }
-
-    if (!runningInTauri && (!status?.installed || status.activeBackend === 'none')) {
-      return;
-    }
-
+    if (!isTauriApp()) return;
     try {
       const snap = await getTorrentDownloads();
       const map: Record<string, TorrentDownloadItem> = {};
@@ -95,7 +80,7 @@ export default function TorrentModal({
   }, []);
 
   useEffect(() => {
-    if (!mounted) return;
+    if (!inTauri) return;
     let cancelled = false;
     void Promise.resolve().then(() => {
       if (!cancelled) return refreshActiveDownloads();
@@ -107,7 +92,7 @@ export default function TorrentModal({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [mounted, refreshActiveDownloads]);
+  }, [inTauri, refreshActiveDownloads]);
 
   const filteredTorrents = useMemo(() => {
     if (qualityFilter === 'ALL') return torrents;
@@ -157,12 +142,7 @@ export default function TorrentModal({
         size_label: t.size,
       });
       await refreshActiveDownloads();
-      setNotice({
-        type: 'ok',
-        text: inTauri
-          ? `Downloading "${titleText || t.name}" inside Watcher.`
-          : `Sent "${titleText || t.name}" via Watcher Companion.`,
-      });
+      setNotice({ type: 'ok', text: `Downloading "${titleText || t.name}" inside Watcher.` });
     } catch (err: unknown) {
       setNotice({ type: 'err', text: getErrorMessage(err, 'Could not start download.') });
     } finally {
@@ -170,29 +150,13 @@ export default function TorrentModal({
     }
   };
 
-  const handleDownloadTorrentFile = async (t: TorrentResult) => {
+  const handleDownloadTorrentFileTauri = async (t: TorrentResult) => {
     const hash = extractInfoHash(t.url) || String(t.id);
     setTorrentFileBusy((prev) => ({ ...prev, [hash]: true }));
     setNotice(null);
     try {
       const res = await downloadTorrentFile(t.url, titleText || t.name);
       if (res.ok) {
-        const cleanHash = extractInfoHash(t.url);
-        if (!inTauri && cleanHash) {
-          recordWebTorrentHistory({
-            info_hash: cleanHash,
-            name: t.name,
-            magnet: t.url,
-            source: t.source,
-            size: t.size,
-            quality: extractQualityLabel(t.name),
-            tmdb_id: tmdbId,
-            media_type: mediaType,
-            title: titleText,
-            poster_path: posterPath ?? null,
-            action: 'torrent-file',
-          });
-        }
         setNotice({ type: 'ok', text: 'Saved .torrent file.' });
       } else {
         setNotice({ type: 'err', text: res.error || 'Mirror did not have .torrent file.' });
@@ -200,26 +164,6 @@ export default function TorrentModal({
     } finally {
       setTorrentFileBusy((prev) => ({ ...prev, [hash]: false }));
     }
-  };
-
-  const handleOpenMagnet = async (t: TorrentResult) => {
-    const hash = extractInfoHash(t.url);
-    if (!inTauri && hash) {
-      recordWebTorrentHistory({
-        info_hash: hash,
-        name: t.name,
-        magnet: t.url,
-        source: t.source,
-        size: t.size,
-        quality: extractQualityLabel(t.name),
-        tmdb_id: tmdbId,
-        media_type: mediaType,
-        title: titleText,
-        poster_path: posterPath ?? null,
-        action: 'magnet',
-      });
-    }
-    await openExternalUrl(t.url);
   };
 
   return (
@@ -231,7 +175,7 @@ export default function TorrentModal({
             <h3>Torrents for &ldquo;{titleText}&rdquo;</h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            {canDownloadInApp && (
+            {inTauri && (
               <Link href="/downloads" className="btn-secondary modal-dl-link" onClick={onClose}>
                 <HardDriveDownload size={14} />
                 <span>Downloads</span>
@@ -272,24 +216,10 @@ export default function TorrentModal({
           </div>
         </div>
 
-        {!inTauri && !canDownloadInApp && (
-          <div className="web-hint-bar">
-            <span>
-              {extStatus?.installed
-                ? 'Extension installed — connect Watcher Desktop or qBittorrent in Downloads.'
-                : 'Enable in-page downloads with Watcher Companion (Chrome / Firefox) or Watcher Desktop.'}
-            </span>
-            <Link href="/downloads" className="web-hint-link" onClick={onClose}>
-              <span>Setup Downloads</span>
-              <ExternalLink size={12} />
-            </Link>
-          </div>
-        )}
-
         {notice && (
           <div className={`modal-notice ${notice.type === 'err' ? 'err' : 'ok'}`}>
             <span>{notice.text}</span>
-            {canDownloadInApp && notice.type === 'ok' && (
+            {inTauri && notice.type === 'ok' && (
               <Link href="/downloads" className="notice-link" onClick={onClose}>
                 Open Manager →
               </Link>
@@ -309,6 +239,8 @@ export default function TorrentModal({
                 const activeItem = hash ? activeByHash[hash] : undefined;
                 const isStarting = Boolean(startingMap[key]);
                 const isSavingFile = Boolean(torrentFileBusy[key]);
+                const magnetHref = enrichMagnetWithTrackers(t.url);
+                const torrentFileHref = getTorrentFileUrl(t.url);
 
                 return (
                   <div key={t.id} className="torrent-item">
@@ -324,7 +256,7 @@ export default function TorrentModal({
                         <span className="t-badge peers">🔴 {t.peers} peers</span>
                       </div>
 
-                      {activeItem && (
+                      {inTauri && activeItem && (
                         <div className="inline-dl-progress">
                           <div className="inline-dl-bar">
                             <div
@@ -346,59 +278,111 @@ export default function TorrentModal({
                     </div>
 
                     <div className="torrent-actions">
-                      {canDownloadInApp && (
-                        activeItem ? (
-                          <Link
-                            href="/downloads"
-                            className="btn-primary t-action-btn"
-                            onClick={onClose}
-                          >
-                            <HardDriveDownload size={14} />
-                            <span>{activeItem.finished ? 'Downloaded' : 'In Queue'}</span>
-                          </Link>
+                      {(() => {
+                        const streamHref = buildTorrentStreamUrl(t.url, t.name);
+                        return inTauri ? (
+                          <>
+                            {activeItem ? (
+                              <Link
+                                href="/downloads"
+                                className="btn-primary t-action-btn"
+                                onClick={onClose}
+                              >
+                                <HardDriveDownload size={14} />
+                                <span>{activeItem.finished ? 'Downloaded' : 'In Queue'}</span>
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn-primary t-action-btn"
+                                disabled={isStarting}
+                                onClick={() => handleStartInApp(t)}
+                              >
+                                <HardDriveDownload size={14} />
+                                <span>{isStarting ? 'Adding...' : 'Download'}</span>
+                              </button>
+                            )}
+
+                            {streamHref && (
+                              <button
+                                type="button"
+                                className="btn-secondary t-action-btn"
+                                onClick={() => openExternalUrl(streamHref)}
+                                title="Stream torrent in browser"
+                              >
+                                <Play size={14} />
+                                <span>Stream</span>
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              className="btn-secondary t-action-btn"
+                              disabled={isSavingFile}
+                              onClick={() => handleDownloadTorrentFileTauri(t)}
+                              title="Save .torrent file"
+                            >
+                              <FileDown size={14} />
+                              <span>{isSavingFile ? 'Saving...' : '.torrent'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn-secondary t-action-btn"
+                              onClick={() => openExternalUrl(magnetHref)}
+                              title="Open Magnet Link"
+                            >
+                              <Magnet size={14} />
+                              <span>Magnet</span>
+                            </button>
+                          </>
                         ) : (
-                          <button
-                            type="button"
-                            className="btn-primary t-action-btn"
-                            disabled={isStarting}
-                            onClick={() => handleStartInApp(t)}
-                          >
-                            <HardDriveDownload size={14} />
-                            <span>{isStarting ? 'Adding...' : 'Download'}</span>
-                          </button>
-                        )
-                      )}
+                          <>
+                            {streamHref && (
+                              <a
+                                href={streamHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-primary t-action-btn"
+                                title="Stream torrent in browser"
+                              >
+                                <Play size={14} />
+                                <span>Stream</span>
+                              </a>
+                            )}
 
-                      <button
-                        type="button"
-                        className={
-                          canDownloadInApp ? 'btn-secondary t-action-btn' : 'btn-primary t-action-btn'
-                        }
-                        disabled={isSavingFile}
-                        onClick={() => handleDownloadTorrentFile(t)}
-                        title="Download .torrent file"
-                      >
-                        <FileDown size={14} />
-                        <span>{isSavingFile ? 'Saving...' : '.torrent'}</span>
-                      </button>
+                            <a
+                              href={magnetHref}
+                              className="btn-secondary t-action-btn"
+                              title="Open Magnet Link"
+                            >
+                              <Magnet size={14} />
+                              <span>Magnet</span>
+                            </a>
 
-                      <button
-                        type="button"
-                        className="btn-secondary t-action-btn"
-                        onClick={() => handleOpenMagnet(t)}
-                        title="Open Magnet Link"
-                      >
-                        <Magnet size={14} />
-                        <span>Magnet</span>
-                      </button>
+                            {torrentFileHref && (
+                              <a
+                                href={torrentFileHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn-secondary t-action-btn"
+                                title="Download .torrent file"
+                              >
+                                <FileDown size={14} />
+                                <span>.torrent</span>
+                              </a>
+                            )}
+                          </>
+                        );
+                      })()}
 
                       <button
                         type="button"
                         className="btn-secondary t-action-icon"
-                        onClick={() => handleCopyMagnet(t.url)}
+                        onClick={() => handleCopyMagnet(magnetHref)}
                         title="Copy Magnet Link"
                       >
-                        {copiedMagnet === t.url ? (
+                        {copiedMagnet === magnetHref ? (
                           <Check size={14} color="#30D158" />
                         ) : (
                           <Copy size={14} />
@@ -519,26 +503,6 @@ export default function TorrentModal({
           border-color: var(--accent, #e50914);
           color: #fff;
         }
-        .web-hint-bar {
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 10px;
-          padding: 8px 18px;
-          font-size: 12px;
-          color: rgba(255, 255, 255, 0.8);
-          background: rgba(255, 255, 255, 0.04);
-          border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-          flex-wrap: wrap;
-        }
-        .web-hint-link {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          color: var(--accent, #ff4a5a);
-          font-weight: 700;
-          text-decoration: none;
-        }
         .modal-notice {
           display: flex;
           align-items: center;
@@ -641,6 +605,7 @@ export default function TorrentModal({
           font-size: 12px;
           border-radius: 9px;
           gap: 5px;
+          text-decoration: none;
         }
         .t-action-icon {
           padding: 6px 9px;

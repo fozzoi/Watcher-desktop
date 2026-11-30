@@ -1,4 +1,3 @@
-mod bridge;
 mod torrent;
 
 use tauri::Manager;
@@ -41,12 +40,8 @@ pub fn run() {
     .setup(|app| {
       let manager = torrent::TorrentManager::new(app.handle().clone());
       app.manage(manager.clone());
-      let mgr_warmup = manager.clone();
       tauri::async_runtime::spawn(async move {
-        mgr_warmup.warmup().await;
-      });
-      tauri::async_runtime::spawn(async move {
-        bridge::serve(manager).await;
+        manager.warmup().await;
       });
 
       if cfg!(debug_assertions) {

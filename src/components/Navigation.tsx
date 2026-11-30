@@ -10,7 +10,7 @@ import {
   ChevronLeft, ChevronRight, Sun, Moon, Monitor, BarChart3, Cloud, Download, HardDriveDownload
 } from 'lucide-react';
 import { isTauriApp } from '@/utils/tauriUpdater';
-import { getTorrentDownloads, hasExtensionMarker } from '@/utils/torrentManager';
+import { getTorrentDownloads } from '@/utils/torrentManager';
 
 interface NavItem {
   name: string;
@@ -41,13 +41,11 @@ export default function Navigation() {
 
     const refreshDownloadBadge = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (isTauriApp() || hasExtensionMarker()) {
+      if (isTauriApp()) {
         try {
           const snap = await getTorrentDownloads();
-          if (active) setActiveDownloadsCount(snap.ready ? snap.active_count : 0);
-        } catch {
-          if (active) setActiveDownloadsCount(0);
-        }
+          if (active) setActiveDownloadsCount(snap.active_count);
+        } catch {}
       } else if (active) {
         setActiveDownloadsCount(0);
       }
@@ -58,18 +56,14 @@ export default function Navigation() {
       void refreshDownloadBadge();
     };
     window.addEventListener('watcher_torrents_changed', handleTorrentChange);
-    window.addEventListener('watcher_extension_ready', handleTorrentChange);
-    const interval = window.setInterval(() => {
-      if (isTauriApp() || hasExtensionMarker()) {
-        void refreshDownloadBadge();
-      }
-    }, 3500);
+    const interval = isTauriApp()
+      ? window.setInterval(refreshDownloadBadge, 3000)
+      : null;
 
     return () => {
       active = false;
       window.removeEventListener('watcher_torrents_changed', handleTorrentChange);
-      window.removeEventListener('watcher_extension_ready', handleTorrentChange);
-      window.clearInterval(interval);
+      if (interval !== null) window.clearInterval(interval);
     };
   }, []);
 
@@ -103,6 +97,8 @@ export default function Navigation() {
 
   if (pathname === '/player') return null;
 
+  const isDesktop = mounted && isTauriApp();
+
   const navGroups: NavGroup[] = [
     {
       label: 'DISCOVER',
@@ -122,14 +118,18 @@ export default function Navigation() {
     {
       label: 'SYSTEM',
       items: [
-        {
-          name: 'Downloads',
-          href: '/downloads',
-          icon: HardDriveDownload,
-          badge: activeDownloadsCount > 0 ? String(activeDownloadsCount) : undefined,
-        },
+        ...(isDesktop
+          ? [
+              {
+                name: 'Downloads',
+                href: '/downloads',
+                icon: HardDriveDownload,
+                badge: activeDownloadsCount > 0 ? String(activeDownloadsCount) : undefined,
+              },
+            ]
+          : []),
         { name: 'Settings', href: '/settings', icon: Settings },
-        { name: 'Get App', href: '/download', icon: Download },
+        { name: isDesktop ? 'Get App' : 'Download', href: '/download', icon: Download },
       ],
     },
   ];
@@ -138,9 +138,12 @@ export default function Navigation() {
     { name: 'Explore', href: '/', icon: Compass },
     { name: 'Search', href: '/search', icon: Search },
     { name: 'Watchlist', href: '/watchlist', icon: Bookmark },
-    { name: 'Downloads', href: '/downloads', icon: HardDriveDownload },
+    ...(isDesktop
+      ? [{ name: 'Downloads', href: '/downloads', icon: HardDriveDownload }]
+      : []),
     { name: 'AI', href: '/ai-search', icon: Sparkles },
     { name: 'Settings', href: '/settings', icon: Settings },
+    ...(!isDesktop ? [{ name: 'Download', href: '/download', icon: Download }] : []),
   ];
 
   const isActive = (path: string) => {
