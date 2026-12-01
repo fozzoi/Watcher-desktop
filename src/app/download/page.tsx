@@ -1,9 +1,16 @@
 "use client";
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { Download, Smartphone, Monitor, Terminal, ShieldCheck, Info, ExternalLink } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Download, Smartphone, Monitor, Terminal, ShieldCheck, Info, ExternalLink, RefreshCw, CheckCircle2, Sparkles } from 'lucide-react';
 import MicroSlats from '@/components/MicroSlats';
+import { openExternalUrl } from '@/utils/browser';
+import {
+  isTauriApp,
+  getDesktopAppVersion,
+  checkForUpdate,
+  downloadAndInstallUpdate,
+  type UpdateInfo,
+} from '@/utils/tauriUpdater';
 
 interface ReleaseAsset {
   name: string;
@@ -88,104 +95,180 @@ const PLATFORMS: PlatformConfig[] = [
   },
 ];
 
-const CACHE_KEY = 'watcher_download_releases_v2';
-const CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes TTL
+const CACHE_KEY = 'watcher_download_releases_v3';
+const CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes TTL
 
 export default function DownloadPage() {
   const [releases, setReleases] = useState<Record<string, GitHubRelease | null>>({});
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inTauriShell, setInTauriShell] = useState(false);
+  const [desktopVersion, setDesktopVersion] = useState<string | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [installProgress, setInstallProgress] = useState<number | null>(null);
+  const [updaterMessage, setUpdaterMessage] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  const checkDesktopUpdater = useCallback(async () => {
+    if (!isTauriApp()) return;
+    setCheckingUpdate(true);
+    setUpdaterMessage(null);
+    const [ver, res] = await Promise.all([getDesktopAppVersion(), checkForUpdate()]);
+    if (!mountedRef.current) return;
+    setInTauriShell(true);
+    setDesktopVersion(ver);
+    setCheckingUpdate(false);
+    if (res.success && res.info) {
+      setUpdateInfo(res.info);
+    } else if (res.error) {
+      setUpdateInfo(null);
+      setUpdaterMessage(
+        'In-app updater check could not complete on this build. Use the Windows/Linux download button below to open GitHub in your browser.',
+      );
+    }
+  }, []);
+
+  const fetchReleases = useCallback(async (forceRefresh = false, hasCachedData = false) => {
+    if (forceRefresh) {
+      setRefreshing(true);
+    } else if (!hasCachedData) {
+      setLoading(true);
+    }
+
+    try {
+      const [androidRes, desktopRes] = await Promise.allSettled([
+        fetch('https://api.github.com/repos/fozzoi/Watcher/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store',
+        }).then((r) => (r.ok ? r.json() : null)),
+        fetch('https://api.github.com/repos/fozzoi/Watcher-desktop/releases/latest', {
+          headers: { Accept: 'application/vnd.github+json' },
+          cache: 'no-store',
+        }).then((r) => (r.ok ? r.json() : null)),
+      ]);
+
+      const androidRelease: GitHubRelease | null = androidRes.status === 'fulfilled' ? androidRes.value : null;
+      const desktopRelease: GitHubRelease | null = desktopRes.status === 'fulfilled' ? desktopRes.value : null;
+
+      if (!mountedRef.current) return;
+
+      if (!androidRelease && !desktopRelease) {
+        if (!hasCachedData) {
+          setError('Could not reach GitHub API right now. Direct fallback download links are available below.');
+        }
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+
+      setReleases((prev) => {
+        const next: Record<string, GitHubRelease | null> = {
+          android: androidRelease ?? prev.android ?? null,
+          windows: desktopRelease ?? prev.windows ?? null,
+          'linux-appimage': desktopRelease ?? prev['linux-appimage'] ?? null,
+          'linux-deb': desktopRelease ?? prev['linux-deb'] ?? null,
+          'linux-rpm': desktopRelease ?? prev['linux-rpm'] ?? null,
+          'linux-flatpak': desktopRelease ?? prev['linux-flatpak'] ?? null,
+        };
+        try {
+          localStorage.setItem(
+            CACHE_KEY,
+            JSON.stringify({
+              timestamp: Date.now(),
+              data: next,
+            }),
+          );
+        } catch {
+          // Storage quota handled safely
+        }
+        return next;
+      });
+      setError(null);
+      setLoading(false);
+      setRefreshing(false);
+    } catch {
+      if (!mountedRef.current) return;
+      if (!hasCachedData) {
+        setError('Could not reach GitHub API. Direct fallback download links are available below.');
+      }
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  const handleRefreshAll = useCallback(() => {
+    void fetchReleases(true, true);
+    if (isTauriApp()) {
+      void checkDesktopUpdater();
+    }
+  }, [fetchReleases, checkDesktopUpdater]);
+
+  const handleInstallDesktopUpdate = useCallback(async () => {
+    if (installingUpdate) return;
+    setInstallingUpdate(true);
+    setInstallProgress(0);
+    setUpdaterMessage(null);
+    const res = await downloadAndInstallUpdate((downloaded, total) => {
+      if (!mountedRef.current) return;
+      if (total && total > 0) {
+        setInstallProgress(Math.min(100, Math.round((downloaded / total) * 100)));
+      }
+    });
+    if (!mountedRef.current) return;
+    setInstallingUpdate(false);
+    if (!res.success) {
+      setInstallProgress(null);
+      setUpdaterMessage(
+        res.error || 'Auto-update failed. Click Download below to open the GitHub installer in your browser.',
+      );
+    }
+  }, [installingUpdate]);
 
   useEffect(() => {
-    let mounted = true;
+    mountedRef.current = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
-    // 1. Instant Cache Hydration (0ms load on returns / warm starts)
-    let hasValidCache = false;
-    try {
-      const cached = typeof window !== 'undefined' ? localStorage.getItem(CACHE_KEY) || sessionStorage.getItem(CACHE_KEY) : null;
-      if (cached) {
-        const { timestamp, data } = JSON.parse(cached);
-        if (data && typeof data === 'object') {
-          setReleases(data);
-          setLoading(false);
-          hasValidCache = true;
-          // If cache is fresh, defer quiet revalidation slightly to avoid competing with initial paint
-          if (Date.now() - timestamp < CACHE_TTL_MS) {
-            const timer = setTimeout(() => {
-              if (mounted) fetchReleases(true);
-            }, 3000);
-            return () => {
-              mounted = false;
-              clearTimeout(timer);
-            };
-          }
-        }
-      }
-    } catch {
-      // Ignore cache storage errors
-    }
-
-    // 2. Fetch releases (deduplicated: exactly 2 requests in parallel instead of 5)
-    fetchReleases(!hasValidCache);
-
-    async function fetchReleases(showSkeletonIfCold: boolean) {
-      if (showSkeletonIfCold && !hasValidCache) {
-        setLoading(true);
-      }
-
+    const init = async () => {
+      let hasValidCache = false;
       try {
-        const [androidRes, desktopRes] = await Promise.allSettled([
-          fetch('https://api.github.com/repos/fozzoi/Watcher/releases/latest', {
-            headers: { Accept: 'application/vnd.github+json' },
-          }).then((r) => (r.ok ? r.json() : null)),
-          fetch('https://api.github.com/repos/fozzoi/Watcher-desktop/releases/latest', {
-            headers: { Accept: 'application/vnd.github+json' },
-          }).then((r) => (r.ok ? r.json() : null)),
-        ]);
-
-        const androidRelease: GitHubRelease | null = androidRes.status === 'fulfilled' ? androidRes.value : null;
-        const desktopRelease: GitHubRelease | null = desktopRes.status === 'fulfilled' ? desktopRes.value : null;
-
-        const mapped: Record<string, GitHubRelease | null> = {
-          android: androidRelease,
-          windows: desktopRelease,
-          'linux-appimage': desktopRelease,
-          'linux-deb': desktopRelease,
-          'linux-rpm': desktopRelease,
-          'linux-flatpak': desktopRelease,
-        };
-
-        if (mounted) {
-          setReleases(mapped);
-          setLoading(false);
-          setError(null);
-
-          try {
-            localStorage.setItem(
-              CACHE_KEY,
-              JSON.stringify({
-                timestamp: Date.now(),
-                data: mapped,
-              })
-            );
-          } catch {
-            // Storage quota handled safely
+        const cached =
+          typeof window !== 'undefined' ? localStorage.getItem(CACHE_KEY) || sessionStorage.getItem(CACHE_KEY) : null;
+        if (cached) {
+          const { timestamp, data } = JSON.parse(cached);
+          const hasAnyRelease = data && typeof data === 'object' && Object.values(data).some(Boolean);
+          if (hasAnyRelease && mountedRef.current) {
+            setReleases(data);
+            setLoading(false);
+            hasValidCache = true;
+            if (Date.now() - timestamp < CACHE_TTL_MS) {
+              timer = setTimeout(() => {
+                if (mountedRef.current) void fetchReleases(false, true);
+              }, 2500);
+            }
           }
         }
-      } catch (err) {
-        if (mounted) {
-          if (!hasValidCache) {
-            setError('Could not reach GitHub API. Direct fallback download links are available below.');
-          }
-          setLoading(false);
-        }
+      } catch {
+        // Ignore cache storage errors
       }
-    }
+
+      if (!timer) {
+        void fetchReleases(false, hasValidCache);
+      }
+      if (isTauriApp()) {
+        void checkDesktopUpdater();
+      }
+    };
+
+    void init();
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
+      if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [fetchReleases, checkDesktopUpdater]);
 
   const getAssetUrl = (release: GitHubRelease | null, key: string): string | null => {
     if (!release?.assets) return null;
@@ -265,7 +348,67 @@ export default function DownloadPage() {
           <h1>Download Watcher</h1>
           <p>Stream and track your favorite movies & series anywhere on Android, Windows, or Linux.</p>
         </div>
+        <div className="hero-actions">
+          <button
+            type="button"
+            className="refresh-releases-btn"
+            onClick={handleRefreshAll}
+            disabled={refreshing || checkingUpdate}
+          >
+            <RefreshCw size={15} className={refreshing || checkingUpdate ? 'spin-icon' : ''} />
+            <span>{refreshing ? 'Checking...' : 'Check latest'}</span>
+          </button>
+        </div>
       </div>
+
+      {inTauriShell && (
+        <div className="tauri-updater-banner animate-fade-in-up">
+          <div className="tauri-updater-info">
+            {updateInfo?.available ? (
+              <Sparkles size={18} className="updater-icon available" />
+            ) : (
+              <CheckCircle2 size={18} className="updater-icon" />
+            )}
+            <div>
+              <strong>
+                {updateInfo?.available
+                  ? `Desktop update available: v${updateInfo.version}`
+                  : desktopVersion
+                    ? `Desktop App v${desktopVersion}`
+                    : 'Desktop App Updater'}
+              </strong>
+              <p>
+                {installingUpdate
+                  ? `Downloading and installing update${installProgress !== null ? ` (${installProgress}%)` : '...'}`
+                  : updaterMessage
+                    ? updaterMessage
+                    : updateInfo?.available
+                      ? `You are on v${updateInfo.currentVersion || desktopVersion || '?'}. Install v${updateInfo.version} directly inside Watcher.`
+                      : checkingUpdate
+                        ? 'Checking GitHub Releases for a newer desktop build...'
+                        : 'You are running the latest in-app release, or you can open any installer in your browser below.'}
+              </p>
+            </div>
+          </div>
+          {updateInfo?.available && (
+            <button
+              type="button"
+              className="btn-primary updater-install-btn"
+              onClick={() => void handleInstallDesktopUpdate()}
+              disabled={installingUpdate}
+            >
+              <Download size={15} />
+              <span>
+                {installingUpdate
+                  ? installProgress !== null
+                    ? `Installing ${installProgress}%`
+                    : 'Installing...'
+                  : `Install v${updateInfo.version}`}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
 
       {error && (
         <div className="download-error-banner animate-fade-in-up">
@@ -340,22 +483,36 @@ export default function DownloadPage() {
                   </div>
                 ) : (
                   <div className="actions-ready-col animate-fade-in">
-                    <Link
+                    <a
                       href={downloadUrl}
                       className="btn-primary download-btn"
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+                          e.preventDefault();
+                          void openExternalUrl(downloadUrl);
+                        }
+                      }}
                     >
                       <Download size={16} />
                       <span>Download {platform.label.split(' ')[0]}</span>
                       {size && <span className="download-size">({size})</span>}
-                    </Link>
+                    </a>
 
                     <a
                       href={release ? release.html_url : `https://github.com/${platform.repo}/releases`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="view-release"
+                      onClick={(e) => {
+                        if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+                          e.preventDefault();
+                          void openExternalUrl(
+                            release ? release.html_url : `https://github.com/${platform.repo}/releases`,
+                          );
+                        }
+                      }}
                     >
                       <span>View release on GitHub</span>
                       <ExternalLink size={13} />
@@ -373,7 +530,17 @@ export default function DownloadPage() {
         <ShieldCheck size={20} className="shield-icon" />
         <p>
           All releases are securely built and cryptographically hashed from the official open-source{' '}
-          <a href="https://github.com/fozzoi" target="_blank" rel="noopener noreferrer">
+          <a
+            href="https://github.com/fozzoi"
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => {
+              if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+                e.preventDefault();
+                void openExternalUrl('https://github.com/fozzoi');
+              }
+            }}
+          >
             fozzoi
           </a>{' '}
           repositories. Android APKs originate from <strong>fozzoi/Watcher</strong>; desktop installers (Windows EXE,
@@ -736,6 +903,120 @@ export default function DownloadPage() {
 
         .download-note strong {
           color: var(--foreground);
+        }
+
+        .hero-actions {
+          position: relative;
+          z-index: 1;
+          flex-shrink: 0;
+        }
+
+        .refresh-releases-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 10px 16px;
+          border-radius: 12px;
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          background: rgba(255, 255, 255, 0.08);
+          color: var(--foreground);
+          font-size: 13.5px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.2s ease;
+        }
+
+        .refresh-releases-btn:hover:not(:disabled) {
+          background: rgba(255, 255, 255, 0.14);
+          transform: translateY(-1px);
+        }
+
+        .refresh-releases-btn:disabled {
+          opacity: 0.65;
+          cursor: wait;
+        }
+
+        :global([data-theme="light"]) .refresh-releases-btn {
+          background: rgba(0, 0, 0, 0.05);
+          border: 1px solid rgba(0, 0, 0, 0.1);
+        }
+
+        .spin-icon {
+          animation: spinIcon 0.9s linear infinite;
+        }
+
+        @keyframes spinIcon {
+          to {
+            transform: rotate(360deg);
+          }
+        }
+
+        .tauri-updater-banner {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 16px;
+          padding: 16px 20px;
+          margin-bottom: 24px;
+          border-radius: 16px;
+          background: var(--card-bg);
+          border: 1px solid var(--card-border);
+          box-shadow: 0 6px 20px var(--shadow-color);
+          flex-wrap: wrap;
+        }
+
+        :global([data-theme="light"]) .tauri-updater-banner {
+          background: #ffffff;
+          border: 1px solid rgba(0, 0, 0, 0.08);
+        }
+
+        .tauri-updater-info {
+          display: flex;
+          align-items: flex-start;
+          gap: 12px;
+          flex: 1;
+          min-width: 220px;
+        }
+
+        .tauri-updater-info strong {
+          display: block;
+          font-size: 14.5px;
+          color: var(--foreground);
+          margin-bottom: 2px;
+        }
+
+        .tauri-updater-info p {
+          margin: 0;
+          font-size: 13px;
+          color: var(--foreground-muted);
+          line-height: 1.45;
+        }
+
+        .updater-icon {
+          color: #22c55e;
+          flex-shrink: 0;
+          margin-top: 2px;
+        }
+
+        .updater-icon.available {
+          color: var(--primary);
+        }
+
+        .updater-install-btn {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          padding: 10px 18px;
+          border-radius: 11px;
+          border: none;
+          font-size: 13.5px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+
+        .updater-install-btn:disabled {
+          opacity: 0.7;
+          cursor: wait;
         }
 
         @media (max-width: 640px) {

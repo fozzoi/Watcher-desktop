@@ -649,23 +649,23 @@ function CastDetailContent() {
         }
 
         .cast-detail-page.is-ambient :global(.tab-btn) {
-          background: rgba(255, 255, 255, 0.13) !important;
-          color: rgba(255, 255, 255, 0.88) !important;
+          background: rgba(255, 255, 255, 0.09) !important;
+          color: rgba(255, 255, 255, 0.78) !important;
           border: none !important;
-          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
+          box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25) !important;
         }
         .cast-detail-page.is-ambient :global(.tab-btn.active) {
           background: var(--primary) !important;
           color: var(--cast-on-accent, #ffffff) !important;
-          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28) !important;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35) !important;
         }
 
         .cast-detail-page.is-ambient :global(.cast-hero-panel) {
-          background: color-mix(in srgb, var(--cast-ambient-accent, #ffffff) 12%, rgba(255, 255, 255, 0.11)) !important;
+          background: rgba(255, 255, 255, 0.06) !important;
           border: none !important;
-          box-shadow: 0 18px 44px rgba(0, 0, 0, 0.32) !important;
-          backdrop-filter: blur(28px) saturate(205%) !important;
-          -webkit-backdrop-filter: blur(28px) saturate(205%) !important;
+          box-shadow: 0 18px 44px rgba(0, 0, 0, 0.42) !important;
+          backdrop-filter: blur(28px) saturate(190%) !important;
+          -webkit-backdrop-filter: blur(28px) saturate(190%) !important;
         }
 
         .cast-detail-page.is-ambient :global(.cast-title),

@@ -37,18 +37,33 @@ import { Split } from 'loading-dev';
 
 interface ChatMessage {
   id: string;
-  role: 'user' | 'bot';
-  kind: 'text' | 'movies' | 'movie_detail' | 'actors' | 'table' | 'list' | 'error';
+  role: 'user' | 'bot' | 'assistant' | 'model';
+  kind?: 'text' | 'movies' | 'movie_detail' | 'actors' | 'table' | 'list' | 'error';
   text?: string;
   movies?: TMDBResult[];
   movie?: TMDBResult;
   titles?: string[];
-  actors?: TMDBPerson[];
+  actors?: (TMDBPerson & { known_for?: string })[];
+  title?: string;
+  headers?: string[];
+  rows?: (string | number)[][];
   tableHeaders?: string[];
   tableRows?: (string | number)[][];
-  listItems?: { title: string; subtitle?: string; value?: string; tag?: string }[];
+  items?: (string | { title?: string; subtitle?: string; value?: string; tag?: string })[];
+  listItems?: (string | { title?: string; subtitle?: string; value?: string; tag?: string })[];
   listTitle?: string;
+  ordered?: boolean;
   timestamp?: number;
+}
+
+function resolveWebMessageKind(msg: ChatMessage): NonNullable<ChatMessage['kind']> {
+  if (msg.kind) return msg.kind;
+  if (msg.movies && msg.movies.length > 0) return 'movies';
+  if (msg.movie?.id) return 'movie_detail';
+  if (msg.actors && msg.actors.length > 0) return 'actors';
+  if ((msg.tableRows && msg.tableRows.length > 0) || (msg.rows && msg.rows.length > 0)) return 'table';
+  if ((msg.listItems && msg.listItems.length > 0) || (msg.items && msg.items.length > 0)) return 'list';
+  return 'text';
 }
 
 function renderInlineMarkdown(text: string): React.ReactNode {
@@ -89,6 +104,15 @@ export default function AiChatPage() {
   const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
   const [watchlistIds, setWatchlistIds] = useState<Set<number>>(new Set());
   const [failedPosters, setFailedPosters] = useState<Record<string, boolean>>({});
+  const activeConvoIdRef = useRef<string | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  const loadingRef = useRef(false);
+
+  useEffect(() => {
+    activeConvoIdRef.current = activeConvoId;
+    messagesRef.current = messages;
+    loadingRef.current = loading;
+  }, [activeConvoId, messages, loading]);
 
   const refreshLibraryBadges = useCallback(async () => {
     try {
@@ -226,6 +250,12 @@ export default function AiChatPage() {
     const onAiSynced = () => {
       void listConversations().then((convos) => {
         setConversations(convos);
+        if (loadingRef.current || !activeConvoIdRef.current) return;
+        const active = convos.find((c) => c.id === activeConvoIdRef.current);
+        if (!active || !Array.isArray(active.messages)) return;
+        if (JSON.stringify(active.messages) !== JSON.stringify(messagesRef.current)) {
+          setMessages(active.messages as ChatMessage[]);
+        }
       });
       void getAiName().then((name) => {
         if (name) setAiName(name);
@@ -716,18 +746,24 @@ export default function AiChatPage() {
             /* Messages List */
             <div className="messages-list" ref={messagesListRef}>
               {messages.map((msg) => {
+                const isUser = msg.role === 'user';
+                const resolvedKind = resolveWebMessageKind(msg);
+                const resolvedTableHeaders = msg.tableHeaders ?? msg.headers;
+                const resolvedTableRows = msg.tableRows ?? msg.rows;
+                const resolvedListTitle = msg.listTitle ?? msg.title;
+                const resolvedListItems = msg.listItems ?? msg.items;
                 const hasRichPayload = Boolean(
-                  (msg.kind === 'movies' && ((msg.movies && msg.movies.length > 0) || (msg.titles && msg.titles.length > 0))) ||
-                  (msg.kind === 'movie_detail' && (msg.movie || (msg.titles && msg.titles.length > 0))) ||
-                  (msg.kind === 'actors' && msg.actors && msg.actors.length > 0) ||
-                  (msg.kind === 'table' && msg.tableRows && msg.tableRows.length > 0) ||
-                  (msg.kind === 'list' && msg.listItems && msg.listItems.length > 0)
+                  (resolvedKind === 'movies' && ((msg.movies && msg.movies.length > 0) || (msg.titles && msg.titles.length > 0))) ||
+                  (resolvedKind === 'movie_detail' && (msg.movie || (msg.titles && msg.titles.length > 0))) ||
+                  (resolvedKind === 'actors' && msg.actors && msg.actors.length > 0) ||
+                  (resolvedKind === 'table' && resolvedTableRows && resolvedTableRows.length > 0) ||
+                  (resolvedKind === 'list' && resolvedListItems && resolvedListItems.length > 0)
                 );
                 return (
-                <div key={msg.id} className={`chat-message-row ${msg.role}`}>
+                <div key={msg.id} className={`chat-message-row ${isUser ? 'user' : 'bot'}`}>
                   <div className={`message-bubble-container ${hasRichPayload ? 'has-rich-payload' : ''}`}>
                     {/* Bot Sender Name */}
-                    {msg.role === 'bot' && (
+                    {!isUser && (
                       <div className="bot-sender-badge">
                         <Sparkles size={12} className="sender-icon" />
                         <span>{aiName}</span>
@@ -744,7 +780,7 @@ export default function AiChatPage() {
                     )}
 
                     {/* Movie Cards Payload */}
-                    {msg.kind === 'movies' && msg.movies && msg.movies.length > 0 && (
+                    {resolvedKind === 'movies' && msg.movies && msg.movies.length > 0 && (
                       <div className="media-results-wrapper">
                         <div className="media-results-grid">
                           {msg.movies.map((m) => {
@@ -811,7 +847,7 @@ export default function AiChatPage() {
                     )}
 
                     {/* Fallback Title Pills when TMDB resolution returned empty */}
-                    {msg.kind === 'movies' && (!msg.movies || msg.movies.length === 0) && msg.titles && msg.titles.length > 0 && (
+                    {resolvedKind === 'movies' && (!msg.movies || msg.movies.length === 0) && msg.titles && msg.titles.length > 0 && (
                       <div className="fallback-titles-list">
                         {msg.titles.map((rawTitle, idx) => {
                           const { cleanTitle, year } = cleanTitleAndExtractYear(rawTitle);
@@ -830,7 +866,7 @@ export default function AiChatPage() {
                     )}
 
                     {/* Single Movie Spotlight Payload */}
-                    {msg.kind === 'movie_detail' && msg.movie && msg.movie.id && (() => {
+                    {resolvedKind === 'movie_detail' && msg.movie && msg.movie.id && (() => {
                       const m = msg.movie;
                       const isWatched = watchedIds.has(Number(m.id));
                       const isSaved = watchlistIds.has(Number(m.id));
@@ -892,7 +928,7 @@ export default function AiChatPage() {
                       );
                     })()}
 
-                    {msg.kind === 'movie_detail' && !msg.movie && msg.titles && msg.titles[0] && (
+                    {resolvedKind === 'movie_detail' && !msg.movie && msg.titles && msg.titles[0] && (
                       <div className="fallback-titles-list">
                         <Link
                           href={`/search?q=${encodeURIComponent(cleanTitleAndExtractYear(msg.titles[0]).cleanTitle)}`}
@@ -905,42 +941,51 @@ export default function AiChatPage() {
                     )}
 
                     {/* Actor Cards Payload */}
-                    {msg.kind === 'actors' && msg.actors && (
+                    {resolvedKind === 'actors' && msg.actors && (
                       <div className="actors-results-grid">
-                        {msg.actors.map((a) => (
-                          <Link 
-                            key={a.id} 
-                            href={`/cast?id=${a.id}`}
-                            className="chat-actor-card"
-                          >
-                            <img 
-                              src={getImageUrl(a.profile_path, 'w185')} 
-                              alt={a.name} 
-                              className="actor-photo" 
-                              loading="lazy" 
-                            />
-                            <div className="actor-info">
-                              <h4 className="actor-name">{a.name}</h4>
-                              <span className="actor-dept">{a.known_for_department}</span>
-                            </div>
-                          </Link>
-                        ))}
+                        {msg.actors.map((a) => {
+                          const creditText = a.known_for_department || a.known_for;
+                          return (
+                            <Link
+                              key={a.id}
+                              href={`/cast?id=${a.id}`}
+                              className="chat-actor-card"
+                            >
+                              {a.profile_path ? (
+                                <img
+                                  src={getImageUrl(a.profile_path, 'w185')}
+                                  alt={a.name}
+                                  className="actor-photo"
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <div className="actor-photo card-poster-fallback">
+                                  <User size={24} />
+                                </div>
+                              )}
+                              <div className="actor-info">
+                                <h4 className="actor-name">{a.name}</h4>
+                                {creditText && <span className="actor-dept">{creditText}</span>}
+                              </div>
+                            </Link>
+                          );
+                        })}
                       </div>
                     )}
 
                     {/* Table Payload */}
-                    {msg.kind === 'table' && msg.tableHeaders && msg.tableRows && (
+                    {resolvedKind === 'table' && resolvedTableHeaders && resolvedTableRows && (
                       <div className="comparison-table-wrapper">
                         <table className="comparison-table">
                           <thead>
                             <tr>
-                              {msg.tableHeaders.map((header, idx) => (
+                              {resolvedTableHeaders.map((header, idx) => (
                                 <th key={idx}>{header}</th>
                               ))}
                             </tr>
                           </thead>
                           <tbody>
-                            {msg.tableRows.map((row, rIdx) => (
+                            {resolvedTableRows.map((row, rIdx) => (
                               <tr key={rIdx}>
                                 {row.map((cell, cIdx) => (
                                   <td key={cIdx}>{cell}</td>
@@ -953,20 +998,23 @@ export default function AiChatPage() {
                     )}
 
                     {/* Structured List Payload */}
-                    {msg.kind === 'list' && msg.listItems && (
+                    {resolvedKind === 'list' && resolvedListItems && (
                       <div className="chat-list-wrapper">
-                        {msg.listTitle && <h4 className="list-title">{msg.listTitle}</h4>}
+                        {resolvedListTitle && <h4 className="list-title">{resolvedListTitle}</h4>}
                         <div className="list-items-box">
-                          {msg.listItems.map((item, idx) => (
-                            <div key={idx} className="structured-list-item">
-                              <span className="item-rank">#{idx + 1}</span>
-                              <div className="item-body">
-                                <span className="item-title">{item.title}</span>
-                                {item.subtitle && <span className="item-subtitle">{item.subtitle}</span>}
+                          {resolvedListItems.map((rawItem, idx) => {
+                            const item = typeof rawItem === 'string' ? { title: rawItem } : rawItem;
+                            return (
+                              <div key={idx} className="structured-list-item">
+                                <span className="item-rank">#{idx + 1}</span>
+                                <div className="item-body">
+                                  <span className="item-title">{item?.title || item?.subtitle || ''}</span>
+                                  {item?.title && item?.subtitle && <span className="item-subtitle">{item.subtitle}</span>}
+                                </div>
+                                {item?.tag && <span className="item-tag">{item.tag}</span>}
                               </div>
-                              {item.tag && <span className="item-tag">{item.tag}</span>}
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       </div>
                     )}
@@ -976,7 +1024,7 @@ export default function AiChatPage() {
                       <span className="message-time">
                         {formatMessageTime(msg.timestamp || Date.now())}
                       </span>
-                      {msg.role === 'user' ? (
+                      {isUser ? (
                         <CheckCheck size={14} className="check-marks read" />
                       ) : (
                         <Sparkles size={11} className="bot-verified-icon" />

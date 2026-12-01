@@ -12,7 +12,7 @@ export interface ExtractedPalette {
   gradient: [string, string, string];
 }
 
-export const AMBIENT_PENDING_BG = '#262434';
+export const AMBIENT_PENDING_BG = '#1B1A1F';
 
 // In-memory cache to make re-renders and repeat visits instantaneous
 const paletteCache = new Map<string, ExtractedPalette>();
@@ -93,15 +93,6 @@ function hslToHex(h: number, s: number, l: number): string {
   return '#' + toHex(r) + toHex(g) + toHex(b);
 }
 
-function linearizeChannel(c: number): number {
-  const s = c / 255;
-  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-}
-
-function getRelativeLuminance(r: number, g: number, b: number): number {
-  return 0.2126 * linearizeChannel(r) + 0.7152 * linearizeChannel(g) + 0.0722 * linearizeChannel(b);
-}
-
 export function getReadableOnHex(hex: string): '#111111' | '#ffffff' {
   const clean = (hex || '').replace('#', '');
   if (clean.length < 6) return '#ffffff';
@@ -109,38 +100,23 @@ export function getReadableOnHex(hex: string): '#111111' | '#ffffff' {
   return 0.299 * r + 0.587 * g + 0.114 * b > 160 ? '#111111' : '#ffffff';
 }
 
-function findCandyLightnessForLuminance(h: number, s: number, targetLum = 0.074): number {
-  let lo = 0.20;
-  let hi = 0.44;
-  for (let i = 0; i < 10; i++) {
-    const mid = (lo + hi) / 2;
-    const [r, g, b] = hslToRgb(h, s, mid);
-    if (getRelativeLuminance(r, g, b) < targetLum) {
-      lo = mid;
-    } else {
-      hi = mid;
-    }
-  }
-  return (lo + hi) / 2;
-}
-
 export function buildCandyMilkyPalette(h: number, s: number): ExtractedPalette {
   const isNeutral = s < 0.08;
-  const effectiveHue = isNeutral ? 225 : h;
-  const candyBgSat = isNeutral ? 0.34 : Math.max(0.50, Math.min(0.76, s * 1.25 + 0.16));
-  const candyAccentSat = isNeutral ? 0.44 : Math.max(0.68, Math.min(0.92, s * 1.25 + 0.18));
+  const effectiveHue = isNeutral ? 220 : h;
+  const bgSat = isNeutral ? 0.18 : Math.max(0.34, Math.min(0.50, s * 1.08 + 0.07));
+  const accentSat = isNeutral ? 0.25 : Math.max(0.64, Math.min(0.78, s * 1.08 + 0.06));
 
-  const bgLight = findCandyLightnessForLuminance(effectiveHue, candyBgSat, 0.074);
-  const pastelDark = hslToHex(effectiveHue, candyBgSat, bgLight);
-  const dominant = hslToHex(effectiveHue, candyAccentSat, 0.72);
-  const [midR, midG, midB] = hslToRgb(effectiveHue, candyBgSat, 0.74);
+  const bgLight = isNeutral ? 0.135 : 0.148;
+  const pastelDark = hslToHex(effectiveHue, bgSat, bgLight);
+  const dominant = hslToHex(effectiveHue, accentSat, 0.54);
+  const [midR, midG, midB] = hslToRgb(effectiveHue, bgSat, 0.36);
 
   return {
     dominant,
     pastelDark,
     gradient: [
       'transparent',
-      `rgba(${midR}, ${midG}, ${midB}, 0.34)`,
+      `rgba(${midR}, ${midG}, ${midB}, 0.30)`,
       pastelDark,
     ],
   };
@@ -219,8 +195,8 @@ export function extractPaletteFromUrl(imageUrl: string): Promise<ExtractedPalett
           // Filter near-grayscale pixels (s < 0.10) for hue extraction
           if (sat < 0.10) continue;
 
-          // Weight combines visual mass with chromatic & bright midtone boost so candy hues win
-          const weight = 1.0 + Math.pow(sat, 1.15) * 2.4 * (1.0 - Math.abs(lum - 0.54) * 0.85);
+          // Weight combines visual mass with a moderate chromatic boost
+          const weight = 1.0 + (sat * 1.65) * (1.0 - Math.abs(lum - 0.45));
           const binIdx = Math.floor(hue / 10) % 36;
           bins[binIdx] += weight;
           binRgb[binIdx].r += r;

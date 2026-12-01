@@ -859,11 +859,11 @@ export default function Navigation() {
         :global(html[data-theme="light"].is-ambient-page) .desktop-sidebar,
         :global(:root[style*="--page-ambient-bg"]) .desktop-sidebar,
         :global(:root[data-theme="light"][style*="--page-ambient-bg"]) .desktop-sidebar {
-          background: color-mix(in srgb, var(--page-ambient-bg, #181a24) 56%, rgba(255, 255, 255, 0.14)) !important;
+          background: color-mix(in srgb, var(--page-ambient-bg, #0c0c10) 42%, rgba(10, 10, 14, 0.36)) !important;
           border: none !important;
-          backdrop-filter: blur(38px) saturate(210%) !important;
-          -webkit-backdrop-filter: blur(38px) saturate(210%) !important;
-          box-shadow: 0 20px 52px rgba(0, 0, 0, 0.42), 0 4px 16px rgba(0, 0, 0, 0.22) !important;
+          backdrop-filter: blur(38px) saturate(195%) !important;
+          -webkit-backdrop-filter: blur(38px) saturate(195%) !important;
+          box-shadow: 0 20px 52px rgba(0, 0, 0, 0.52), 0 4px 16px rgba(0, 0, 0, 0.28) !important;
           color-scheme: dark !important;
         }
 
@@ -876,9 +876,9 @@ export default function Navigation() {
         :global(html[data-theme="light"].is-ambient-page) .mobile-bottom-dock,
         :global(:root[style*="--page-ambient-bg"]) .mobile-bottom-dock,
         :global(:root[data-theme="light"][style*="--page-ambient-bg"]) .mobile-bottom-dock {
-          background: color-mix(in srgb, var(--page-ambient-bg, #181a24) 64%, rgba(255, 255, 255, 0.16)) !important;
+          background: color-mix(in srgb, var(--page-ambient-bg, #0c0c10) 50%, rgba(12, 12, 16, 0.52)) !important;
           border: none !important;
-          box-shadow: 0 12px 36px rgba(0, 0, 0, 0.36) !important;
+          box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45) !important;
           color-scheme: dark !important;
         }
 

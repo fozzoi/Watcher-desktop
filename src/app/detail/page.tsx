@@ -139,7 +139,7 @@ function DetailContent() {
     : null;
   const { palette } = useImagePalette(heroThumbUrl);
   const ambientBg = palette?.pastelDark || null;
-  const dominantAccent = palette?.dominant || '#ff7eb6';
+  const dominantAccent = palette?.dominant || '#e50914';
   const onAccent = getReadableOnHex(dominantAccent);
 
   // Carousel refs
@@ -909,8 +909,8 @@ function DetailContent() {
         ['--on-accent' as any]: onAccent,
         // re-point the theme primary so every var(--primary) follows the poster colour
         ['--primary' as any]: dominantAccent,
-        ['--primary-glow' as any]: `${dominantAccent}77`,
-        ['--primary-gradient' as any]: `linear-gradient(135deg, color-mix(in srgb, ${dominantAccent} 78%, #ffffff), ${dominantAccent})`,
+        ['--primary-glow' as any]: `${dominantAccent}66`,
+        ['--primary-gradient' as any]: `linear-gradient(135deg, ${dominantAccent}, color-mix(in srgb, ${dominantAccent} 72%, #000))`,
         backgroundColor: ambientBg || 'var(--bg-color)',
         minHeight: '100vh',
         transition: 'background-color 0.4s ease',
@@ -1987,13 +1987,13 @@ function DetailContent() {
           background-color: var(--detail-ambient-bg, var(--bg-color));
           transition: background-color 0.4s ease;
 
-          --tint: color-mix(in srgb, var(--accent, #ffffff) 14%, rgba(255, 255, 255, 0.13));
-          --tint-hover: color-mix(in srgb, var(--accent, #ffffff) 22%, rgba(255, 255, 255, 0.21));
-          --tint-strong: color-mix(in srgb, var(--accent, #ffffff) 28%, rgba(255, 255, 255, 0.25));
-          --tint-border: rgba(255, 255, 255, 0.16);
-          --tint-border-strong: rgba(255, 255, 255, 0.30);
-          --accent-text: color-mix(in srgb, var(--accent, #ff85c0) 78%, #ffffff);
-          --tint-shadow: rgba(0, 0, 0, 0.2);
+          --tint: rgba(255, 255, 255, 0.08);
+          --tint-hover: rgba(255, 255, 255, 0.14);
+          --tint-strong: rgba(255, 255, 255, 0.2);
+          --tint-border: rgba(255, 255, 255, 0.14);
+          --tint-border-strong: rgba(255, 255, 255, 0.28);
+          --accent-text: color-mix(in srgb, var(--accent, #e50914) 72%, #ffffff);
+          --tint-shadow: rgba(0, 0, 0, 0.25);
         }
 
         @media (max-width: 1024px) {
@@ -2105,9 +2105,9 @@ function DetailContent() {
           inset: 0;
           background: linear-gradient(
             180deg,
-            transparent 0%,
-            color-mix(in srgb, var(--detail-ambient-bg, var(--bg-color)) 32%, transparent) 48%,
-            color-mix(in srgb, var(--detail-ambient-bg, var(--bg-color)) 82%, transparent) 80%,
+            rgba(0, 0, 0, 0.06) 0%,
+            color-mix(in srgb, var(--detail-ambient-bg, var(--bg-color)) 40%, rgba(0, 0, 0, 0.28)) 46%,
+            color-mix(in srgb, var(--detail-ambient-bg, var(--bg-color)) 84%, rgba(0, 0, 0, 0.58)) 76%,
             var(--detail-ambient-bg, var(--bg-color)) 100%
           );
           pointer-events: none;

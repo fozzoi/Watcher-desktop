@@ -319,11 +319,11 @@ html.is-ambient-page .ai-panel,
 html[data-theme="light"].is-ambient-page .ai-panel,
 :root[style*="--page-ambient-bg"] .ai-panel,
 .detail-container.is-ambient .ai-panel {
-  background: color-mix(in srgb, var(--page-ambient-accent, #ffffff) 14%, rgba(255, 255, 255, 0.12)) !important;
-  backdrop-filter: blur(26px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(200%) !important;
+  background: rgba(0, 0, 0, 0.42) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
   border: none !important;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.34) !important;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45) !important;
   color: #ffffff !important;
 }
 
@@ -331,11 +331,11 @@ html.is-ambient-page .director-section,
 html[data-theme="light"].is-ambient-page .director-section,
 :root[style*="--page-ambient-bg"] .director-section,
 .detail-container.is-ambient .director-section {
-  background: color-mix(in srgb, var(--page-ambient-accent, #ffffff) 12%, rgba(255, 255, 255, 0.10)) !important;
-  backdrop-filter: blur(22px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(200%) !important;
+  background: rgba(0, 0, 0, 0.35) !important;
+  backdrop-filter: blur(20px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
   border: none !important;
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.3) !important;
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4) !important;
 }
 
 /* AI Vibe Vertical Cards Layout */
