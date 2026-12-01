@@ -314,7 +314,7 @@ body.is-ambient-page .main-content,
   min-height: 100vh !important;
 }
 
-/* AI & Director containers in ambient pages */
+/* AI panel in ambient pages */
 html.is-ambient-page .ai-panel,
 html[data-theme="light"].is-ambient-page .ai-panel,
 :root[style*="--page-ambient-bg"] .ai-panel,
@@ -325,17 +325,6 @@ html[data-theme="light"].is-ambient-page .ai-panel,
   border: none !important;
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.45) !important;
   color: #ffffff !important;
-}
-
-html.is-ambient-page .director-section,
-html[data-theme="light"].is-ambient-page .director-section,
-:root[style*="--page-ambient-bg"] .director-section,
-.detail-container.is-ambient .director-section {
-  background: rgba(0, 0, 0, 0.35) !important;
-  backdrop-filter: blur(20px) saturate(180%) !important;
-  -webkit-backdrop-filter: blur(20px) saturate(180%) !important;
-  border: none !important;
-  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4) !important;
 }
 
 /* AI Vibe Vertical Cards Layout */

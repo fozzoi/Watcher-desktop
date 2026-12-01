@@ -147,9 +147,8 @@ export default function Navigation() {
   ];
 
   const isActive = (path: string) => {
-    if (path === '/' && pathname === '/') return true;
-    if (path !== '/' && pathname?.startsWith(path)) return true;
-    return false;
+    if (path === '/') return pathname === '/';
+    return pathname === path || Boolean(pathname?.startsWith(`${path}/`));
   };
 
   const cycleTheme = () => {

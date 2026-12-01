@@ -145,19 +145,77 @@ export function ExploreGenrePicker({
   selectedGenre: number;
   onSelect: (genreId: number) => void;
 }) {
+  const rail = useRef<HTMLDivElement>(null);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(true);
+
+  const updateScrollButtons = () => {
+    const el = rail.current;
+    if (!el) return;
+    setCanScrollLeft(el.scrollLeft > 4);
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  useEffect(() => {
+    updateScrollButtons();
+    const el = rail.current;
+    const ro = typeof ResizeObserver !== "undefined" && el
+      ? new ResizeObserver(updateScrollButtons)
+      : null;
+    if (ro && el) ro.observe(el);
+    window.addEventListener("resize", updateScrollButtons);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", updateScrollButtons);
+    };
+  }, []);
+
+  const scrollGenres = (direction: -1 | 1) => {
+    const el = rail.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction * Math.max(220, el.clientWidth * 0.6),
+      behavior: "smooth",
+    });
+  };
+
   return (
-    <div className="-mx-4 -my-2 flex gap-2 overflow-x-auto px-4 py-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {GENRE_DATA.map((genre) => (
-        <button
-          key={genre.id}
-          type="button"
-          onClick={() => onSelect(genre.id)}
-          aria-pressed={selectedGenre === genre.id}
-          className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${selectedGenre === genre.id ? "bg-[var(--primary)] text-white shadow-[0_6px_18px_var(--primary-glow)]" : "bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_3px_10px_var(--shadow-color)] hover:text-[var(--foreground)] hover:shadow-[0_6px_16px_var(--shadow-color)]"}`}
-        >
-          {genre.name}
-        </button>
-      ))}
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={() => scrollGenres(-1)}
+        disabled={!canScrollLeft}
+        aria-label="Scroll genres left"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_4px_12px_var(--shadow-color)] transition hover:bg-[var(--primary)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:pointer-events-none disabled:opacity-35"
+      >
+        <ChevronLeft size={16} />
+      </button>
+      <div
+        ref={rail}
+        onScroll={updateScrollButtons}
+        className="flex min-w-0 flex-1 flex-nowrap gap-2 overflow-x-auto scroll-smooth py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {GENRE_DATA.map((genre) => (
+          <button
+            key={genre.id}
+            type="button"
+            onClick={() => onSelect(genre.id)}
+            aria-pressed={selectedGenre === genre.id}
+            className={`shrink-0 rounded-full px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)] ${selectedGenre === genre.id ? "bg-[var(--primary)] text-white shadow-[0_6px_18px_var(--primary-glow)]" : "bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_3px_10px_var(--shadow-color)] hover:text-[var(--foreground)] hover:shadow-[0_6px_16px_var(--shadow-color)]"}`}
+          >
+            {genre.name}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => scrollGenres(1)}
+        disabled={!canScrollRight}
+        aria-label="Scroll genres right"
+        className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-[var(--card-bg)] text-[var(--foreground-muted)] shadow-[0_4px_12px_var(--shadow-color)] transition hover:bg-[var(--primary)] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--primary)] disabled:pointer-events-none disabled:opacity-35"
+      >
+        <ChevronRight size={16} />
+      </button>
     </div>
   );
 }

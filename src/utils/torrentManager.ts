@@ -14,15 +14,6 @@ const PUBLIC_TRACKERS = [
   'udp://public.popcorn-tracker.org:6969/announce',
 ];
 
-const WEBTORRENT_TRACKERS = [
-  'wss://wstracker.online',
-  'wss://asdxwqw.com',
-  'wss://tracker.openwebtorrent.com',
-  'wss://tracker.webtorrent.dev',
-];
-
-const UTORRENT_LITE_PLAYER_URL = 'https://lite.utorrent.com/player';
-
 export interface WatcherTorrentMetaInput {
   tmdb_id?: number;
   media_type?: string;
@@ -166,93 +157,6 @@ export function enrichMagnetWithTrackers(url: string): string {
   if (!trimmed.toLowerCase().startsWith('magnet:?')) return trimmed;
   if (trimmed.includes('&tr=') || trimmed.includes('?tr=')) return trimmed;
   return appendMissingTrackers(trimmed, PUBLIC_TRACKERS);
-}
-
-function encodeBase64Ascii(input: string): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-  let output = '';
-  for (let i = 0; i < input.length; i += 3) {
-    const b1 = input.charCodeAt(i) & 0xff;
-    const hasB2 = i + 1 < input.length;
-    const hasB3 = i + 2 < input.length;
-    const b2 = hasB2 ? input.charCodeAt(i + 1) & 0xff : 0;
-    const b3 = hasB3 ? input.charCodeAt(i + 2) & 0xff : 0;
-    const triplet = (b1 << 16) | (b2 << 8) | b3;
-    output += alphabet[(triplet >> 18) & 0x3f];
-    output += alphabet[(triplet >> 12) & 0x3f];
-    output += hasB2 ? alphabet[(triplet >> 6) & 0x3f] : '=';
-    output += hasB3 ? alphabet[triplet & 0x3f] : '=';
-  }
-  return output;
-}
-
-/**
- * Build a µTorrent Lite WebTorrent streaming URL (`https://lite.utorrent.com/player?m=...&i=0`)
- * ensuring both UDP and WebSocket (`wss://`) trackers are present and the payload is ASCII-safe for `atob()`.
- */
-export function buildTorrentStreamUrl(
-  magnetUrl: string,
-  fallbackName?: string,
-  fileIndex: number = 0
-): string | null {
-  const trimmed = magnetUrl.trim();
-  if (!trimmed.toLowerCase().startsWith('magnet:?')) return null;
-
-  let enriched = enrichMagnetWithTrackers(trimmed);
-  if (fallbackName && !/[?&]dn=/i.test(enriched)) {
-    enriched = `${enriched}&dn=${encodeURIComponent(fallbackName)}`;
-  }
-  enriched = appendMissingTrackers(enriched, WEBTORRENT_TRACKERS);
-
-  // lite.utorrent.com decodes `m` via window.atob(), so ensure every character is 7-bit ASCII.
-  const asciiMagnet = enriched.replace(/[^\x00-\x7F]+/g, (segment) => encodeURIComponent(segment));
-  const encodedMagnet = encodeBase64Ascii(asciiMagnet);
-  const params = new URLSearchParams({
-    m: encodedMagnet,
-    i: String(fileIndex),
-  });
-  return `${UTORRENT_LITE_PLAYER_URL}?${params.toString()}`;
-}
-
-export function parseSafeTorrentPlayerUrl(rawUrl: string | null | undefined): string | null {
-  if (!rawUrl) return null;
-  try {
-    const parsed = new URL(rawUrl.trim());
-    if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'lite.utorrent.com') {
-      return null;
-    }
-    if (!parsed.pathname.startsWith('/player')) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
-export function buildInAppTorrentPlayerHref({
-  streamUrl,
-  title,
-  tmdbId,
-  mediaType,
-  posterPath,
-}: {
-  streamUrl: string;
-  title?: string;
-  tmdbId?: number;
-  mediaType?: string;
-  posterPath?: string | null;
-}): string {
-  const params = new URLSearchParams({
-    id: String(tmdbId && Number.isFinite(tmdbId) && tmdbId > 0 ? tmdbId : 0),
-    type: mediaType === 'tv' ? 'tv' : 'movie',
-    title: title?.trim() || 'Torrent Stream',
-    torrentUrl: streamUrl,
-  });
-  if (posterPath) {
-    params.set('poster', posterPath);
-  }
-  return `/player?${params.toString()}`;
 }
 
 export function getTorrentFileUrl(magnetOrHash: string): string | null {

@@ -7,9 +7,8 @@ import {
   History, 
   Heart, 
   Layers,
-  ChevronDown,
-  ChevronUp,
-  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
   Trash2, 
   RefreshCw, 
   ArrowUpDown, 
@@ -69,7 +68,40 @@ export default function WatchListPage() {
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [sortDirection, setSortDirection] = useState<'desc' | 'asc'>('desc');
   const [groupByDate, setGroupByDate] = useState(true);
-  const [isMobileGenresOpen, setIsMobileGenresOpen] = useState(false);
+  const genreRailRef = useRef<HTMLDivElement>(null);
+  const [canScrollGenresLeft, setCanScrollGenresLeft] = useState(false);
+  const [canScrollGenresRight, setCanScrollGenresRight] = useState(true);
+
+  const updateGenreScrollState = () => {
+    const el = genreRailRef.current;
+    if (!el) return;
+    setCanScrollGenresLeft(el.scrollLeft > 4);
+    setCanScrollGenresRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  useEffect(() => {
+    const raf = requestAnimationFrame(updateGenreScrollState);
+    const el = genreRailRef.current;
+    const ro = typeof ResizeObserver !== 'undefined' && el
+      ? new ResizeObserver(updateGenreScrollState)
+      : null;
+    if (ro && el) ro.observe(el);
+    window.addEventListener('resize', updateGenreScrollState);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', updateGenreScrollState);
+    };
+  }, [activeTab, selectedGenreIds.length]);
+
+  const scrollGenres = (direction: -1 | 1) => {
+    const el = genreRailRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction * Math.max(240, el.clientWidth * 0.65),
+      behavior: 'smooth',
+    });
+  };
   
   // UI Dialog States
   const [isLinkModalVisible, setIsLinkModalVisible] = useState(false);
@@ -929,65 +961,64 @@ export default function WatchListPage() {
         )}
       </div>
 
-      {/* Full Genre Chips (adapts into expandable drawer on small screens) */}
+      {/* Horizontal Scrollable Genre Chips with Left/Right Buttons */}
       {(activeTab === 'watchlist' || activeTab === 'history') && (
         <div className="filters-container genres-section animate-fade-in-up">
-          <div className="genres-mobile-bar">
+          <div className="genres-carousel-shell">
             <button
               type="button"
-              className={`pill-btn genres-mobile-toggle ${isMobileGenresOpen || selectedGenreIds.length > 0 ? 'active' : ''}`}
-              onClick={() => setIsMobileGenresOpen((prev) => !prev)}
-              aria-expanded={isMobileGenresOpen}
+              className="genres-scroll-btn"
+              onClick={() => scrollGenres(-1)}
+              disabled={!canScrollGenresLeft}
+              aria-label="Scroll genres left"
             >
-              <SlidersHorizontal size={13} />
-              <span>Genres{selectedGenreIds.length > 0 ? ` (${selectedGenreIds.length})` : ''}</span>
-              {isMobileGenresOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+              <ChevronLeft size={16} />
             </button>
-            {selectedGenreIds.length > 0 && (
-              <div className="genres-mobile-active">
-                {GENRE_OPTIONS.filter((g) => selectedGenreIds.includes(g.id)).map((genre) => (
-                  <button
-                    key={genre.id}
-                    type="button"
-                    className="genre-chip active"
-                    onClick={() => setSelectedGenreIds((prev) => prev.filter((id) => id !== genre.id))}
-                  >
-                    <span className="genre-emoji">{genre.emoji}</span>
-                    <span className="genre-label">{genre.label}</span>
-                    <X size={12} className="genre-clear" />
-                  </button>
-                ))}
+
+            <div
+              ref={genreRailRef}
+              className="genres-scroll-strip"
+              onScroll={updateGenreScrollState}
+            >
+              {selectedGenreIds.length > 0 && (
                 <button
                   type="button"
                   className="genres-clear-all-btn"
                   onClick={() => setSelectedGenreIds([])}
                 >
-                  Clear
+                  Clear ({selectedGenreIds.length})
                 </button>
-              </div>
-            )}
-          </div>
+              )}
+              {GENRE_OPTIONS.map((genre) => {
+                const isSelected = selectedGenreIds.includes(genre.id);
+                return (
+                  <button
+                    key={genre.id}
+                    type="button"
+                    className={`genre-chip ${isSelected ? 'active' : ''}`}
+                    onClick={() => {
+                      setSelectedGenreIds((prev) =>
+                        prev.includes(genre.id) ? prev.filter((id) => id !== genre.id) : [...prev, genre.id]
+                      );
+                    }}
+                  >
+                    <span className="genre-emoji">{genre.emoji}</span>
+                    <span className="genre-label">{genre.label}</span>
+                    {isSelected && <X size={12} className="genre-clear" />}
+                  </button>
+                );
+              })}
+            </div>
 
-          <div className={`genres-full-grid ${isMobileGenresOpen ? 'is-open' : ''}`}>
-            {GENRE_OPTIONS.map((genre) => {
-              const isSelected = selectedGenreIds.includes(genre.id);
-              return (
-                <button
-                  key={genre.id}
-                  type="button"
-                  className={`genre-chip ${isSelected ? 'active' : ''}`}
-                  onClick={() => {
-                    setSelectedGenreIds((prev) =>
-                      prev.includes(genre.id) ? prev.filter((id) => id !== genre.id) : [...prev, genre.id]
-                    );
-                  }}
-                >
-                  <span className="genre-emoji">{genre.emoji}</span>
-                  <span className="genre-label">{genre.label}</span>
-                  {isSelected && <X size={12} className="genre-clear" />}
-                </button>
-              );
-            })}
+            <button
+              type="button"
+              className="genres-scroll-btn"
+              onClick={() => scrollGenres(1)}
+              disabled={!canScrollGenresRight}
+              aria-label="Scroll genres right"
+            >
+              <ChevronRight size={16} />
+            </button>
           </div>
         </div>
       )}
@@ -1550,23 +1581,60 @@ export default function WatchListPage() {
           font-weight: 700;
         }
 
-        .genres-mobile-bar {
-          display: none;
-        }
-
-        .genres-mobile-active {
+        .genres-carousel-shell {
           display: flex;
           align-items: center;
-          gap: 6px;
-          overflow-x: auto;
-          scrollbar-width: none;
-          flex: 1;
+          gap: 8px;
+          width: 100%;
           min-width: 0;
-          padding-bottom: 2px;
         }
 
-        .genres-mobile-active::-webkit-scrollbar {
+        .genres-scroll-strip {
+          display: flex;
+          flex-direction: row;
+          flex-wrap: nowrap;
+          align-items: center;
+          gap: 8px;
+          flex: 1;
+          min-width: 0;
+          overflow-x: auto;
+          scroll-behavior: smooth;
+          scrollbar-width: none;
+          padding: 4px 2px;
+          -webkit-overflow-scrolling: touch;
+        }
+
+        .genres-scroll-strip::-webkit-scrollbar {
           display: none;
+        }
+
+        .genres-scroll-btn {
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          flex-shrink: 0;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          background: var(--card-bg);
+          backdrop-filter: blur(12px);
+          -webkit-backdrop-filter: blur(12px);
+          border: none;
+          box-shadow: 0 2px 8px var(--shadow-color);
+          color: var(--foreground);
+          cursor: pointer;
+          transition: var(--transition-smooth);
+        }
+
+        .genres-scroll-btn:hover:not(:disabled) {
+          background: var(--sidebar-hover);
+          transform: scale(1.06);
+        }
+
+        .genres-scroll-btn:disabled {
+          opacity: 0.35;
+          cursor: default;
+          pointer-events: none;
         }
 
         .genres-clear-all-btn {
@@ -1585,14 +1653,6 @@ export default function WatchListPage() {
           color: var(--foreground);
         }
 
-        .genres-full-grid {
-          display: flex;
-          flex-wrap: wrap;
-          align-items: center;
-          gap: 8px;
-          width: 100%;
-        }
-
         .genre-chip {
           background: var(--card-bg);
           backdrop-filter: blur(12px);
@@ -1607,6 +1667,7 @@ export default function WatchListPage() {
           font-weight: 600;
           display: inline-flex;
           align-items: center;
+          flex-shrink: 0;
           gap: 6px;
           cursor: pointer;
           white-space: nowrap;
@@ -2390,25 +2451,6 @@ export default function WatchListPage() {
             margin-left: 0;
             width: 100%;
             justify-content: flex-start;
-          }
-
-          .genres-mobile-bar {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            width: 100%;
-          }
-
-          .genres-full-grid {
-            display: none;
-            gap: 7px;
-          }
-
-          .genres-full-grid.is-open {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 7px;
-            padding-top: 2px;
           }
         }
 

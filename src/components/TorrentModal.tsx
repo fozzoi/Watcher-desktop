@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   Check,
   Copy,
@@ -10,7 +9,6 @@ import {
   FileDown,
   HardDriveDownload,
   Magnet,
-  Play,
   Search,
   X,
 } from 'lucide-react';
@@ -19,8 +17,6 @@ import { searchTorrents, TorrentResult } from '@/utils/Scraper';
 import { openExternalUrl } from '@/utils/browser';
 import { isTauriApp } from '@/utils/tauriUpdater';
 import {
-  buildInAppTorrentPlayerHref,
-  buildTorrentStreamUrl,
   downloadTorrentFile,
   enrichMagnetWithTrackers,
   extractInfoHash,
@@ -60,27 +56,6 @@ export default function TorrentModal({
 }: TorrentModalProps) {
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const inTauri = mounted && isTauriApp();
-  const router = useRouter();
-
-  const handleStreamTorrent = useCallback(
-    (torrent: TorrentResult) => {
-      const streamHref = buildTorrentStreamUrl(torrent.url, torrent.name);
-      if (!streamHref) return;
-      if (typeof document !== 'undefined' && !document.fullscreenElement) {
-        document.documentElement.requestFullscreen?.().catch(() => {});
-      }
-      const targetHref = buildInAppTorrentPlayerHref({
-        streamUrl: streamHref,
-        title: titleText || torrent.name,
-        tmdbId,
-        mediaType,
-        posterPath,
-      });
-      onClose();
-      router.push(targetHref);
-    },
-    [mediaType, onClose, posterPath, router, titleText, tmdbId]
-  );
 
   const [searchInput, setSearchInput] = useState(titleText);
   const [qualityFilter, setQualityFilter] = useState<QualityFilter>('ALL');
@@ -301,102 +276,75 @@ export default function TorrentModal({
                     </div>
 
                     <div className="torrent-actions">
-                      {(() => {
-                        const streamHref = buildTorrentStreamUrl(t.url, t.name);
-                        return inTauri ? (
-                          <>
-                            {activeItem ? (
-                              <Link
-                                href="/downloads"
-                                className="btn-primary t-action-btn"
-                                onClick={onClose}
-                              >
-                                <HardDriveDownload size={14} />
-                                <span>{activeItem.finished ? 'Downloaded' : 'In Queue'}</span>
-                              </Link>
-                            ) : (
-                              <button
-                                type="button"
-                                className="btn-primary t-action-btn"
-                                disabled={isStarting}
-                                onClick={() => handleStartInApp(t)}
-                              >
-                                <HardDriveDownload size={14} />
-                                <span>{isStarting ? 'Adding...' : 'Download'}</span>
-                              </button>
-                            )}
-
-                            {streamHref && (
-                              <button
-                                type="button"
-                                className="btn-secondary t-action-btn"
-                                onClick={() => handleStreamTorrent(t)}
-                                title="Stream torrent in fullscreen player"
-                              >
-                                <Play size={14} />
-                                <span>Stream</span>
-                              </button>
-                            )}
-
+                      {inTauri ? (
+                        <>
+                          {activeItem ? (
+                            <Link
+                              href="/downloads"
+                              className="btn-primary t-action-btn"
+                              onClick={onClose}
+                            >
+                              <HardDriveDownload size={14} />
+                              <span>{activeItem.finished ? 'Downloaded' : 'In Queue'}</span>
+                            </Link>
+                          ) : (
                             <button
                               type="button"
+                              className="btn-primary t-action-btn"
+                              disabled={isStarting}
+                              onClick={() => handleStartInApp(t)}
+                            >
+                              <HardDriveDownload size={14} />
+                              <span>{isStarting ? 'Adding...' : 'Download'}</span>
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            className="btn-secondary t-action-btn"
+                            disabled={isSavingFile}
+                            onClick={() => handleDownloadTorrentFileTauri(t)}
+                            title="Save .torrent file"
+                          >
+                            <FileDown size={14} />
+                            <span>{isSavingFile ? 'Saving...' : '.torrent'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn-secondary t-action-btn"
+                            onClick={() => openExternalUrl(magnetHref)}
+                            title="Open Magnet Link"
+                          >
+                            <Magnet size={14} />
+                            <span>Magnet</span>
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <a
+                            href={magnetHref}
+                            className="btn-primary t-action-btn"
+                            title="Open Magnet Link"
+                          >
+                            <Magnet size={14} />
+                            <span>Magnet</span>
+                          </a>
+
+                          {torrentFileHref && (
+                            <a
+                              href={torrentFileHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
                               className="btn-secondary t-action-btn"
-                              disabled={isSavingFile}
-                              onClick={() => handleDownloadTorrentFileTauri(t)}
-                              title="Save .torrent file"
+                              title="Download .torrent file"
                             >
                               <FileDown size={14} />
-                              <span>{isSavingFile ? 'Saving...' : '.torrent'}</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              className="btn-secondary t-action-btn"
-                              onClick={() => openExternalUrl(magnetHref)}
-                              title="Open Magnet Link"
-                            >
-                              <Magnet size={14} />
-                              <span>Magnet</span>
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            {streamHref && (
-                              <button
-                                type="button"
-                                className="btn-primary t-action-btn"
-                                onClick={() => handleStreamTorrent(t)}
-                                title="Stream torrent in fullscreen player"
-                              >
-                                <Play size={14} />
-                                <span>Stream</span>
-                              </button>
-                            )}
-
-                            <a
-                              href={magnetHref}
-                              className="btn-secondary t-action-btn"
-                              title="Open Magnet Link"
-                            >
-                              <Magnet size={14} />
-                              <span>Magnet</span>
+                              <span>.torrent</span>
                             </a>
-
-                            {torrentFileHref && (
-                              <a
-                                href={torrentFileHref}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn-secondary t-action-btn"
-                                title="Download .torrent file"
-                              >
-                                <FileDown size={14} />
-                                <span>.torrent</span>
-                              </a>
-                            )}
-                          </>
-                        );
-                      })()}
+                          )}
+                        </>
+                      )}
 
                       <button
                         type="button"
@@ -619,19 +567,34 @@ export default function TorrentModal({
         .torrent-actions {
           display: flex;
           align-items: center;
-          gap: 6px;
+          gap: 8px;
           flex-wrap: wrap;
         }
         .t-action-btn {
-          padding: 6px 11px;
+          padding: 7px 12px;
           font-size: 12px;
-          border-radius: 9px;
+          border-radius: 10px;
           gap: 5px;
           text-decoration: none;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
         }
         .t-action-icon {
-          padding: 6px 9px;
-          border-radius: 9px;
+          padding: 7px 9px;
+          border-radius: 10px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .btn-secondary.t-action-btn,
+        .btn-secondary.t-action-icon {
+          border: 1px solid var(--tint-border, rgba(255, 255, 255, 0.12));
+          box-shadow: none;
+        }
+        .btn-secondary.t-action-btn:hover,
+        .btn-secondary.t-action-icon:hover {
+          box-shadow: none;
         }
         .empty-text {
           text-align: center;

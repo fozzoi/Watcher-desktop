@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft, Star, Heart, Play, Search, ExternalLink, Film, Tv, Clock, Sparkles, Layers, Info,
   Calendar, ChevronRight, ChevronLeft, ChevronDown, RotateCcw, RefreshCw, X, CheckCircle2, Video,
-  MessageSquare, Copy, Check, Download, Send, ZoomIn, Trash2
+  MessageSquare, Copy, Check, Download, Send, ZoomIn, Trash2, User
 } from 'lucide-react';
 import {
   getImageUrl, getMediaDetails, getMovieImages, getExternalIds, getSimilarMedia, getSeasonEpisodes,
@@ -103,8 +103,9 @@ function DetailContent() {
   const [episodeProgressMap, setEpisodeProgressMap] = useState<Record<string, WatchProgress>>({});
   const [collectionData, setCollectionData] = useState<TMDBCollectionDetails | null>(null);
 
-  // Cast and recommendations
+  // Cast, crew and recommendations
   const [castLimit, setCastLimit] = useState(15);
+  const [crewLimit, setCrewLimit] = useState(15);
   const [similarMedia, setSimilarMedia] = useState<TMDBResult[]>([]);
   const [aiRecommendations, setAiRecommendations] = useState<any[]>([]);
   const [loadingAi, setLoadingAi] = useState(false);
@@ -144,6 +145,7 @@ function DetailContent() {
 
   // Carousel refs
   const castScrollRef = useRef<HTMLDivElement>(null);
+  const crewScrollRef = useRef<HTMLDivElement>(null);
   const episodesScrollRef = useRef<HTMLDivElement>(null);
   const similarScrollRef = useRef<HTMLDivElement>(null);
   const galleryScrollRef = useRef<HTMLDivElement>(null);
@@ -188,11 +190,15 @@ function DetailContent() {
     };
   }, [ambientBg, dominantAccent]);
 
-  // Reset cast pagination and ensure scroll position starts at 0 (first cast member)
+  // Reset cast & crew pagination and ensure scroll position starts at 0
   useEffect(() => {
     setCastLimit(15);
+    setCrewLimit(15);
     if (castScrollRef.current) {
       castScrollRef.current.scrollLeft = 0;
+    }
+    if (crewScrollRef.current) {
+      crewScrollRef.current.scrollLeft = 0;
     }
   }, [movie?.id]);
 
@@ -1392,6 +1398,69 @@ function DetailContent() {
               </div>
             )}
 
+            {/* Crew */}
+            {(() => {
+              const crewMembers = movie.crew && movie.crew.length > 0
+                ? movie.crew
+                : (movie.director ? [movie.director] : []);
+              if (crewMembers.length === 0) return null;
+              return (
+                <div className="crew-section">
+                  <div className="crew-divider" />
+                  <div className="section-header-row">
+                    <h2>Crew</h2>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      {crewMembers.length > 15 && (
+                        <button
+                          type="button"
+                          className="section-action-btn"
+                          onClick={() => {
+                            if (crewLimit >= crewMembers.length) {
+                              setCrewLimit(15);
+                              crewScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+                            } else {
+                              setCrewLimit(crewMembers.length);
+                            }
+                          }}
+                        >
+                          {crewLimit >= crewMembers.length ? 'Show Less' : `Show All (${crewMembers.length})`}
+                        </button>
+                      )}
+                      <div className="carousel-nav-arrows">
+                        <button className="nav-arrow-btn" onClick={() => scrollCarousel(crewScrollRef, 'left')} aria-label="Scroll crew left">
+                          <ChevronLeft size={18} />
+                        </button>
+                        <button className="nav-arrow-btn" onClick={() => scrollCarousel(crewScrollRef, 'right')} aria-label="Scroll crew right">
+                          <ChevronRight size={18} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="crew-scroll-container" ref={crewScrollRef}>
+                    {crewMembers.slice(0, crewLimit).map((member) => {
+                      const rolesText = member.job || member.roles?.slice(0, 3).join(', ') || 'Crew';
+                      return (
+                        <Link key={member.id} href={`/cast?id=${member.id}`} className="crew-card">
+                          <div className="crew-avatar">
+                            {member.profile_path ? (
+                              <img src={getImageUrl(member.profile_path, 'w185')} alt={member.name} className="crew-img" loading="lazy" />
+                            ) : (
+                              <div className="crew-img-fallback">
+                                <User size={28} />
+                              </div>
+                            )}
+                          </div>
+                          <span className="crew-name" title={member.name}>{member.name}</span>
+                          <span className="crew-role" title={rolesText}>{rolesText}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Franchise banner */}
             {movie.belongs_to_collection && (
               <div className="franchise-banner-section animate-fade-in-up">
@@ -1502,27 +1571,6 @@ function DetailContent() {
 
           {/* SIDEBAR */}
           <aside className="detail-side-col">
-            {/* Director / Creator */}
-            {movie.director && (
-              <div className="director-section tint-card animate-fade-in-up">
-                <h2 className="director-heading">{movie.director.job === 'Creator' ? 'Creator' : 'Director'}</h2>
-                <Link href={`/cast?id=${movie.director.id}`} className="director-card">
-                  <div className="director-avatar">
-                    <img
-                      src={getImageUrl(movie.director.profile_path, 'w185')}
-                      alt={movie.director.name}
-                      className="director-img"
-                      loading="lazy"
-                    />
-                  </div>
-                  <div className="director-meta">
-                    <span className="director-name">{movie.director.name}</span>
-                    <span className="director-role">{movie.director.job}</span>
-                  </div>
-                </Link>
-              </div>
-            )}
-
             {/* AI Panel */}
             <div className="ai-panel animate-fade-in-up">
               <div className="ai-header">
@@ -2512,24 +2560,53 @@ function DetailContent() {
           :global(.detail-lightbox-nav.next) { right: 8px; }
         }
 
-        /* ═════════ Director ═════════ */
-        .director-heading { font-size: 20px; font-weight: 600; margin-bottom: 12px; }
-        .director-card {
-          display: inline-flex; align-items: center; gap: 14px;
-          padding: 10px 16px 10px 10px;
-          background: var(--tint);
-          border: none !important;
-          border-radius: 100px;
-          text-decoration: none;
-          transition: var(--transition-fast);
-          cursor: pointer;
+        /* ═════════ Crew ═════════ */
+        .crew-section { margin-top: 8px; }
+        .crew-divider {
+          height: 1px;
+          background: rgba(255, 255, 255, 0.1);
+          margin-bottom: 22px;
         }
-        .director-card:hover { background: var(--tint-hover); transform: translateY(-1px); }
-        .director-avatar { width: 44px; height: 44px; border-radius: 50%; overflow: hidden; flex-shrink: 0; border: 2px solid var(--tint-border-strong); }
-        .director-img { width: 100%; height: 100%; object-fit: cover; }
-        .director-meta { display: flex; flex-direction: column; gap: 2px; }
-        .director-name { font-size: 14px; font-weight: 600; color: #fff; }
-        .director-role { font-size: 11.5px; color: rgba(255, 255, 255, 0.65); text-transform: uppercase; letter-spacing: 0.5px; }
+        .crew-scroll-container {
+          display: flex; align-items: flex-start; gap: 18px;
+          overflow-x: auto; scroll-behavior: smooth;
+          padding: 6px 0 16px 0; scrollbar-width: none;
+        }
+        .crew-scroll-container::-webkit-scrollbar { display: none; }
+        .crew-card {
+          flex: 0 0 112px; width: 112px; min-width: 112px; max-width: 112px;
+          display: flex; flex-direction: column; align-items: center; text-align: center;
+          gap: 3px; text-decoration: none; color: inherit;
+        }
+        .crew-avatar {
+          width: 96px; height: 96px;
+          border-radius: 50%; overflow: hidden;
+          background: var(--tint, rgba(255, 255, 255, 0.08));
+          border: 1px solid var(--tint-border, rgba(255, 255, 255, 0.14));
+          margin-bottom: 6px;
+          transition: var(--transition-smooth);
+        }
+        .crew-card:hover .crew-avatar {
+          transform: translateY(-4px);
+          border-color: var(--tint-border-strong);
+          box-shadow: 0 8px 22px var(--tint-shadow);
+        }
+        .crew-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .crew-img-fallback {
+          width: 100%; height: 100%;
+          display: flex; align-items: center; justify-content: center;
+          color: rgba(255, 255, 255, 0.45);
+        }
+        .crew-name {
+          font-size: 13.5px; font-weight: 700; color: #fff;
+          line-height: 1.25; max-width: 100%;
+          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        }
+        .crew-role {
+          font-size: 11.5px; color: rgba(255, 255, 255, 0.65);
+          line-height: 1.3; max-width: 100%;
+          display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+        }
 
         /* ═════════ AI panel ═════════ */
         .ai-panel {
