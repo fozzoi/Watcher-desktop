@@ -16,6 +16,7 @@ import {
   TMDBResult 
 } from '@/utils/tmdb';
 import { AsyncStorage } from '@/utils/storage';
+import { MediaImage } from '@/components/MediaFallback';
 
 function CollectionDetailContent() {
   const router = useRouter();
@@ -176,10 +177,13 @@ function CollectionDetailContent() {
     <div className="collection-detail-page animate-fade-in-up">
       {/* Backdrop cover */}
       <div className="backdrop-header">
-        <img 
-          src={getImageUrl(collection.backdrop_path || collection.poster_path, 'original')} 
+        <MediaImage 
+          path={collection.backdrop_path || collection.poster_path}
+          imageSize="original"
           alt={collection.name} 
+          variant="backdrop"
           className="backdrop-img" 
+          loading="eager"
         />
         <div className="backdrop-overlay" />
         
@@ -193,9 +197,15 @@ function CollectionDetailContent() {
       <div className="collection-content-wrapper">
         <div className="collection-header-box glass-premium">
           <div className="collection-poster">
-            <img 
-              src={getImageUrl(collection.poster_path, 'w500')} 
+            <MediaImage 
+              path={collection.poster_path}
+              imageSize="w500"
               alt={collection.name} 
+              variant="poster"
+              label={collection.name}
+              showLabel
+              fallbackSize="lg"
+              loading="eager"
             />
           </div>
 
@@ -259,9 +269,14 @@ function CollectionDetailContent() {
                   <div className="part-index">#{index + 1}</div>
                   
                   <div className="part-poster">
-                    <img 
-                      src={getImageUrl(movie.poster_path, 'w300')} 
+                    <MediaImage 
+                      path={movie.poster_path}
+                      imageSize="w300"
                       alt={movie.title} 
+                      variant="poster"
+                      label={movie.title}
+                      showLabel
+                      fallbackSize="sm"
                       loading="lazy"
                     />
                   </div>

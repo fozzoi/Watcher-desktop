@@ -33,6 +33,7 @@ import {
 import { recordMediaCast } from '@/utils/castIndexer';
 import { useImagePalette, warmPaletteForMedia, AMBIENT_PENDING_BG, getReadableOnHex } from '@/utils/colorExtractor';
 import MovieCard from '@/components/MovieCard';
+import { MediaImage } from '@/components/MediaFallback';
 import PageLoading from '@/components/PageLoading';
 import TorrentModal from '@/components/TorrentModal';
 import axios from 'axios';
@@ -924,10 +925,14 @@ function DetailContent() {
     >
       {/* Backdrop banner */}
       <div className="backdrop-header">
-        <img
-          src={getImageUrl(movie.backdrop_path || movie.poster_path, 'original')}
+        <MediaImage
+          path={movie.backdrop_path || movie.poster_path}
+          imageSize="original"
           alt={titleText}
+          variant="backdrop"
           className="backdrop-img"
+          style={{ objectPosition: 'center 20%', opacity: 0.9 }}
+          loading="eager"
         />
         <div className="backdrop-overlay" />
         <button className="back-btn glass" onClick={() => router.back()} title="Go Back">
@@ -943,7 +948,17 @@ function DetailContent() {
               className="poster-box"
               style={{ boxShadow: `0 18px 44px rgba(0, 0, 0, 0.65), 0 0 40px ${dominantAccent}38` }}
             >
-              <img src={getImageUrl(movie.poster_path, 'w500')} alt={titleText} className="poster-img" />
+              <MediaImage
+                path={movie.poster_path}
+                imageSize="w500"
+                alt={titleText}
+                variant={movie.media_type === 'tv' ? 'tv' : 'poster'}
+                label={titleText}
+                showLabel
+                fallbackSize="lg"
+                className="poster-img"
+                loading="eager"
+              />
             </div>
 
             <div className="meta-details">
@@ -1201,9 +1216,12 @@ function DetailContent() {
                               }}
                             >
                               <div className="ep-still-box">
-                                <img
-                                  src={getImageUrl(ep.still_path || movie.backdrop_path || movie.poster_path, 'w500')}
+                                <MediaImage
+                                  path={ep.still_path || movie.backdrop_path || movie.poster_path}
+                                  imageSize="w500"
                                   alt={ep.name}
+                                  variant="still"
+                                  fallbackSize="sm"
                                   className="ep-still-img"
                                   loading="lazy"
                                 />
@@ -1367,7 +1385,15 @@ function DetailContent() {
                     {movie.cast.slice(0, castLimit).map((member) => (
                       <Link key={member.id} href={`/cast?id=${member.id}`} className="cast-card">
                         <div className="cast-avatar">
-                          <img src={getImageUrl(member.profile_path, 'w185')} alt={member.name} className="cast-img" loading="lazy" />
+                          <MediaImage
+                            path={member.profile_path}
+                            imageSize="w185"
+                            alt={member.name}
+                            variant="person"
+                            label={member.name}
+                            className="cast-img"
+                            loading="lazy"
+                          />
                         </div>
                         <span className="cast-name" title={member.name}>{member.name}</span>
                         <span className="cast-character" title={member.character}>{member.character}</span>
@@ -1443,13 +1469,15 @@ function DetailContent() {
                       return (
                         <Link key={member.id} href={`/cast?id=${member.id}`} className="crew-card">
                           <div className="crew-avatar">
-                            {member.profile_path ? (
-                              <img src={getImageUrl(member.profile_path, 'w185')} alt={member.name} className="crew-img" loading="lazy" />
-                            ) : (
-                              <div className="crew-img-fallback">
-                                <User size={28} />
-                              </div>
-                            )}
+                            <MediaImage
+                              path={member.profile_path}
+                              imageSize="w185"
+                              alt={member.name}
+                              variant="person"
+                              label={member.name}
+                              className="crew-img"
+                              loading="lazy"
+                            />
                           </div>
                           <span className="crew-name" title={member.name}>{member.name}</span>
                           <span className="crew-role" title={rolesText}>{rolesText}</span>
@@ -1468,12 +1496,11 @@ function DetailContent() {
                   href={`/collection?id=${movie.belongs_to_collection.id}&name=${encodeURIComponent(movie.belongs_to_collection.name)}`}
                   className="franchise-card"
                 >
-                  <img
-                    src={getImageUrl(
-                      (movie.belongs_to_collection.backdrop_path || collectionData?.backdrop_path || movie.backdrop_path) ?? null,
-                      'original'
-                    )}
+                  <MediaImage
+                    path={(movie.belongs_to_collection.backdrop_path || collectionData?.backdrop_path || movie.backdrop_path) ?? null}
+                    imageSize="original"
                     alt={movie.belongs_to_collection.name}
+                    variant="backdrop"
                     className="franchise-backdrop-img"
                   />
                   <div className="franchise-backdrop-gradient" />
@@ -1849,18 +1876,16 @@ function DetailContent() {
                                   title={`View details for ${itemTitle}`}
                                 >
                                   <div className="vibe-card-poster">
-                                    {item.poster_path ? (
-                                      <img
-                                        src={getImageUrl(item.poster_path, 'w342')}
-                                        alt={itemTitle}
-                                        className="vibe-poster-img"
-                                        loading="lazy"
-                                      />
-                                    ) : (
-                                      <div className="vibe-poster-placeholder">
-                                        <Film size={24} />
-                                      </div>
-                                    )}
+                                    <MediaImage
+                                      path={item.poster_path}
+                                      imageSize="w342"
+                                      alt={itemTitle}
+                                      variant={item.media_type === 'tv' ? 'tv' : 'poster'}
+                                      label={itemTitle}
+                                      showLabel
+                                      className="vibe-poster-img"
+                                      loading="lazy"
+                                    />
                                   </div>
                                 </Link>
 

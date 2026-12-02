@@ -16,6 +16,7 @@ import {
 import { searchPeople, getImageUrl, TMDBPerson } from '@/utils/tmdb';
 import MicroSlats from '@/components/MicroSlats';
 import SpecularButton from '@/components/SpecularButton';
+import { MediaImage } from '@/components/MediaFallback';
 
 export default function OnboardingPage() {
   const router = useRouter();
@@ -235,10 +236,15 @@ export default function OnboardingPage() {
                   className="actor-result-item"
                   onClick={() => addActor(person)}
                 >
-                  <img 
-                    src={getImageUrl(person.profile_path, 'w185')} 
+                  <MediaImage 
+                    path={person.profile_path}
+                    imageSize="w185"
                     alt={person.name} 
+                    variant="person"
+                    label={person.name}
+                    compact
                     className="actor-thumb"
+                    style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0 }}
                   />
                   <div className="actor-item-meta">
                     <span className="actor-name">{person.name}</span>
@@ -257,10 +263,15 @@ export default function OnboardingPage() {
               <div className="actors-chips-row">
                 {favoriteActors.map((actor) => (
                   <div key={actor.id} className="actor-chip glass">
-                    <img 
-                      src={getImageUrl(actor.profile_path, 'w185')} 
+                    <MediaImage 
+                      path={actor.profile_path}
+                      imageSize="w185"
                       alt={actor.name} 
+                      variant="person"
+                      label={actor.name}
+                      compact
                       className="chip-avatar"
+                      style={{ width: 32, height: 32, borderRadius: '50%', flexShrink: 0 }}
                     />
                     <span className="chip-name">{actor.name}</span>
                     <button className="chip-remove" onClick={() => removeActor(actor.id)}>

@@ -336,7 +336,12 @@ export interface TMDBResult {
   cast?: TMDBCastMember[]; 
   crew?: TMDBCrewMember[];
   director?: TMDBCrewMember;
-  character?: string; 
+  character?: string | null;
+  job?: string | null;
+  department?: string | null;
+  credit_type?: 'cast' | 'crew' | 'both';
+  credit_roles?: string[];
+  credit_departments?: string[];
   number_of_seasons?: number; 
   seasons?: TMDBSeason[];
   external_ids?: TMDBExternalIds; 
@@ -402,6 +407,8 @@ const formatBasicItemData = (item: any): Omit<TMDBResult, 'certification' | 'cas
   poster_path: item.poster_path,
   backdrop_path: item.backdrop_path,
   vote_average: parseFloat((item.vote_average || 0).toFixed(1)),
+  vote_count: item.vote_count ?? 0,
+  popularity: item.popularity ?? 0,
   media_type: item.media_type || (item.first_air_date ? "tv" : "movie"),
   release_date: item.release_date,
   first_air_date: item.first_air_date,
@@ -559,14 +566,25 @@ const fetchDoublePage = async (endpoint: string, params: any = {}, mediaType: "m
     }
 };
 
-export const getImageUrl = (path: string | null, size: string = "w500"): string => {
-  if (!path) return "https://via.placeholder.com/500x750?text=No+Image";
+const FALLBACK_SVG =
+  "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 300'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%2325293A'/><stop offset='1' stop-color='%23101219'/></linearGradient></defs><rect width='200' height='300' fill='url(%23g)'/><circle cx='100' cy='150' r='34' fill='rgba(255,255,255,0.06)' stroke='rgba(255,255,255,0.12)'/><rect x='84' y='136' width='32' height='28' rx='4' fill='none' stroke='rgba(255,255,255,0.55)' stroke-width='2.2'/></svg>";
+
+export const FALLBACK_IMAGE_DATA_URI = `data:image/svg+xml;utf8,${encodeURIComponent(FALLBACK_SVG)}`;
+
+export function isFallbackImageUrl(url?: string | null): boolean {
+  return !url || url === FALLBACK_IMAGE_DATA_URI || url.startsWith('data:image/svg+xml');
+}
+
+export const getImageUrl = (path: string | null | undefined, size: string = "w500"): string => {
+  if (!path) return FALLBACK_IMAGE_DATA_URI;
+  if (/^https?:\/\//i.test(path) || path.startsWith('data:')) return path;
   let finalSize = size;
   if (GLOBAL_CONFIG.hiRes) {
     if (size === "w500" || size === "w780") finalSize = "original"; 
     if (size === "w185") finalSize = "w500";      
   }
-  return `https://image.tmdb.org/t/p/${finalSize}${path}`;
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  return `https://image.tmdb.org/t/p/${finalSize}${normalizedPath}`;
 };
 
 // ==========================================
@@ -1018,55 +1036,178 @@ export const isTalkOrSelfShow = (item: any): boolean => {
   return false;
 };
 
+export type PersonCreditRoleFilter = 'all' | 'acting' | 'directing' | 'producing' | 'writing' | 'crew';
+
+function classifyCrewBucket(role: string, department?: string): 'directing' | 'producing' | 'writing' | 'crew' {
+  const r = role.trim().toLowerCase();
+  const d = (department || '').trim().toLowerCase();
+  if ((r.includes('director') && !r.includes('director of photography')) || d === 'directing') {
+    return 'directing';
+  }
+  if (r.includes('producer') || d === 'production') {
+    return 'producing';
+  }
+  if (
+    r.includes('writer') ||
+    r.includes('screenplay') ||
+    r.includes('story') ||
+    r.includes('creator') ||
+    r.includes('teleplay') ||
+    d === 'writing'
+  ) {
+    return 'writing';
+  }
+  return 'crew';
+}
+
+export function matchesPersonRoleFilter(
+  item: Pick<TMDBResult, 'credit_type' | 'credit_roles' | 'credit_departments' | 'job' | 'department'>,
+  filter: PersonCreditRoleFilter,
+): boolean {
+  if (filter === 'all') return true;
+  if (filter === 'acting') {
+    return item.credit_type === 'cast' || item.credit_type === 'both';
+  }
+  const roles = Array.isArray(item.credit_roles) && item.credit_roles.length > 0
+    ? item.credit_roles
+    : (item.job ? [item.job] : []);
+  const depts = Array.isArray(item.credit_departments) ? item.credit_departments : [];
+  if (roles.some((role, idx) => role.toLowerCase() !== 'acting' && classifyCrewBucket(role, depts[idx] || item.department || undefined) === filter)) {
+    return true;
+  }
+  if (filter !== 'crew') {
+    const targetDept = filter === 'directing' ? 'directing' : filter === 'producing' ? 'production' : 'writing';
+    return depts.some((dept) => dept.toLowerCase() === targetDept);
+  }
+  return false;
+}
+
+export function getPersonRoleFilterCounts(credits: TMDBResult[]) {
+  const counts: Record<PersonCreditRoleFilter, number> = {
+    all: credits.length,
+    acting: 0,
+    directing: 0,
+    producing: 0,
+    writing: 0,
+    crew: 0,
+  };
+  for (const item of credits) {
+    if (matchesPersonRoleFilter(item, 'acting')) counts.acting += 1;
+    if (matchesPersonRoleFilter(item, 'directing')) counts.directing += 1;
+    if (matchesPersonRoleFilter(item, 'producing')) counts.producing += 1;
+    if (matchesPersonRoleFilter(item, 'writing')) counts.writing += 1;
+    if (matchesPersonRoleFilter(item, 'crew')) counts.crew += 1;
+  }
+  return counts;
+}
+
 export const getPersonCombinedCredits = async (personId: number): Promise<TMDBResult[]> => {
   const data = await fetchWithCache(`/person/${personId}/combined_credits`);
   const rawCast = Array.isArray(data?.cast) ? data.cast : [];
-  const castItems = rawCast
-    .filter((item: any) => !isTalkOrSelfShow(item))
-    .map((item: any) => ({
-      ...formatBasicItemData(item),
-      media_type: item.media_type || (item.title ? "movie" : "tv"),
-      character: item.character || null,
-      credit_type: 'cast'
-    }));
+  const rawCrew = Array.isArray(data?.crew) ? data.crew : [];
 
-  const crewItems = (data.crew || []).map((item: any) => ({
-    ...formatBasicItemData(item),
-    media_type: item.media_type || (item.title ? "movie" : "tv"),
-    job: item.job || null,
-    department: item.department || null,
-    credit_type: 'crew'
-  }));
+  type EntryAcc = {
+    base: any;
+    mediaType: 'movie' | 'tv';
+    hasCast: boolean;
+    castCharacter: string;
+    crewRoles: string[];
+    crewDepartments: string[];
+  };
 
-  // Merge cast and crew into a deduplicated list, preserving directorial work
-  const combinedMap = new Map<number, any>();
-  
-  // Prioritize crew/directorial credits
-  crewItems.forEach((item: any) => {
-    if (!combinedMap.has(item.id)) {
-      combinedMap.set(item.id, item);
-    } else {
-      const existing = combinedMap.get(item.id);
-      if (item.job === 'Director' || item.department === 'Directing') {
-        combinedMap.set(item.id, { ...existing, ...item });
+  const combinedMap = new Map<string, EntryAcc>();
+
+  const ensureEntry = (item: any): EntryAcc | null => {
+    const id = Number(item?.id);
+    if (!Number.isFinite(id) || id <= 0) return null;
+    const mediaType: 'movie' | 'tv' =
+      item.media_type === 'tv' || (!item.media_type && !item.title && Boolean(item.name || item.first_air_date))
+        ? 'tv'
+        : 'movie';
+    const key = `${mediaType}-${id}`;
+    const existing = combinedMap.get(key);
+    if (existing) {
+      if (!existing.base.poster_path && item.poster_path) {
+        existing.base = { ...item, ...existing.base, poster_path: item.poster_path };
       }
+      return existing;
     }
-  });
+    const acc: EntryAcc = {
+      base: item,
+      mediaType,
+      hasCast: false,
+      castCharacter: '',
+      crewRoles: [],
+      crewDepartments: [],
+    };
+    combinedMap.set(key, acc);
+    return acc;
+  };
 
-  // Merge cast credits
-  castItems.forEach((item: any) => {
-    if (!combinedMap.has(item.id)) {
-      combinedMap.set(item.id, item);
-    } else {
-      const existing = combinedMap.get(item.id);
-      combinedMap.set(item.id, {
-        ...existing,
-        character: item.character || existing.character
-      });
+  for (const item of rawCrew) {
+    if (isTalkOrSelfShow(item)) continue;
+    const entry = ensureEntry(item);
+    if (!entry) continue;
+    const roleLabel = String(item?.job || item?.department || 'Crew').trim();
+    const deptLabel = String(item?.department || '').trim();
+    if (roleLabel && !entry.crewRoles.some((r) => r.toLowerCase() === roleLabel.toLowerCase())) {
+      entry.crewRoles.push(roleLabel);
+      entry.crewDepartments.push(deptLabel);
+    } else if (deptLabel && !entry.crewDepartments.some((d) => d.toLowerCase() === deptLabel.toLowerCase())) {
+      entry.crewDepartments.push(deptLabel);
     }
-  });
+  }
 
-  return Array.from(combinedMap.values());
+  for (const item of rawCast) {
+    if (isTalkOrSelfShow(item)) continue;
+    const entry = ensureEntry(item);
+    if (!entry) continue;
+    entry.hasCast = true;
+    const ch = String(item?.character || '').trim();
+    if (ch && !entry.castCharacter) {
+      entry.castCharacter = ch;
+    }
+  }
+
+  return Array.from(combinedMap.values()).map((entry) => {
+    const crewPairs = entry.crewRoles.map((role, idx) => ({
+      role,
+      dept: entry.crewDepartments[idx] || '',
+    }));
+    crewPairs.sort((a, b) => crewRoleRank(a.role) - crewRoleRank(b.role));
+
+    const sortedCrewRoles = crewPairs.map((p) => p.role);
+    const uniqueDepts = Array.from(
+      new Set(crewPairs.map((p) => p.dept).filter(Boolean)),
+    );
+    const hasCrew = sortedCrewRoles.length > 0;
+    const creditType: 'cast' | 'crew' | 'both' =
+      entry.hasCast && hasCrew ? 'both' : entry.hasCast ? 'cast' : 'crew';
+
+    let roleSubtitle: string | null = null;
+    if (entry.hasCast && hasCrew) {
+      const crewSummary = sortedCrewRoles.slice(0, 2).join(', ');
+      roleSubtitle = entry.castCharacter ? `${entry.castCharacter} · ${crewSummary}` : `Actor · ${crewSummary}`;
+    } else if (hasCrew) {
+      roleSubtitle = sortedCrewRoles.slice(0, 3).join(', ');
+    } else if (entry.castCharacter) {
+      roleSubtitle = entry.castCharacter;
+    }
+
+    return {
+      ...formatBasicItemData(entry.base),
+      media_type: entry.mediaType,
+      character: roleSubtitle,
+      job: hasCrew ? sortedCrewRoles.slice(0, 3).join(', ') : null,
+      department: uniqueDepts[0] || null,
+      credit_type: creditType,
+      credit_roles: [
+        ...(entry.hasCast ? ['Acting'] : []),
+        ...sortedCrewRoles,
+      ],
+      credit_departments: uniqueDepts,
+    };
+  });
 };
 
 export const getPersonImages = async (personId: number, options?: { forceRefresh?: boolean }): Promise<TMDBImage[]> => {

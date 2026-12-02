@@ -33,6 +33,7 @@ import {
 import { getUserPreferences, LANGUAGE_OPTIONS, GENRE_OPTIONS } from '@/utils/userPreferences';
 import { AsyncStorage } from '@/utils/storage';
 import '@/utils/syncManager';
+import { MediaFallback } from '@/components/MediaFallback';
 import { Split } from 'loading-dev';
 
 interface ChatMessage {
@@ -806,7 +807,7 @@ export default function AiChatPage() {
                                     />
                                   ) : (
                                     <div className="card-poster-fallback">
-                                      <Film size={24} />
+                                      <MediaFallback variant={isTv ? 'tv' : 'poster'} label={m.title || m.name} showLabel />
                                     </div>
                                   )}
                                   <button
@@ -886,7 +887,7 @@ export default function AiChatPage() {
                               />
                             ) : (
                               <div className="card-poster-fallback">
-                                <Film size={24} />
+                                <MediaFallback variant={isTv ? 'tv' : 'poster'} label={m.title || m.name} showLabel />
                               </div>
                             )}
                           </div>
@@ -960,7 +961,7 @@ export default function AiChatPage() {
                                 />
                               ) : (
                                 <div className="actor-photo card-poster-fallback">
-                                  <User size={24} />
+                                  <MediaFallback variant="person" label={a.name} />
                                 </div>
                               )}
                               <div className="actor-info">

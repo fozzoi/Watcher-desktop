@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Play, X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { getImageUrl, buildDetailUrl } from '@/utils/tmdb';
 import { WatchProgress } from '@/utils/progress';
+import { MediaImage } from '@/components/MediaFallback';
 
 interface WatchHistoryCarouselProps {
   history: WatchProgress[];
@@ -72,9 +73,13 @@ function WatchHistoryCarousel({ history, onRemove }: WatchHistoryCarouselProps) 
               <div key={item.tmdbId} className="history-card">
                 {/* Image & Hover Action Wrapper */}
                 <div className="poster-container">
-                  <img
-                    src={getImageUrl(item.poster, 'w342')}
+                  <MediaImage
+                    path={item.poster}
+                    imageSize="w342"
                     alt={item.title}
+                    variant={isTV ? 'tv' : 'poster'}
+                    label={item.title}
+                    showLabel
                     className="poster-img"
                     loading="lazy"
                   />

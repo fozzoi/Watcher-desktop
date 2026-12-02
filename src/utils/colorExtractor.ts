@@ -127,7 +127,7 @@ export function buildCandyMilkyPalette(h: number, s: number): ExtractedPalette {
  * Deduped by URL: concurrent callers share a single download/decode.
  */
 export function extractPaletteFromUrl(imageUrl: string): Promise<ExtractedPalette | null> {
-  if (!imageUrl) return Promise.resolve(null);
+  if (!imageUrl || imageUrl.startsWith('data:')) return Promise.resolve(null);
   console.log('[COLOR_EXTRACTOR] Starting extraction for:', imageUrl);
 
   const cached = paletteCache.get(imageUrl);

@@ -15,6 +15,10 @@ import {
   getPersonCombinedCredits, 
   getPersonImages, 
   getImageUrl, 
+  buildDetailUrl,
+  matchesPersonRoleFilter,
+  getPersonRoleFilterCounts,
+  PersonCreditRoleFilter,
   TMDBPerson, 
   TMDBResult, 
   TMDBImage 
@@ -22,6 +26,7 @@ import {
 import { AsyncStorage } from '@/utils/storage';
 import { useImagePalette, getReadableOnHex } from '@/utils/colorExtractor';
 import MovieCard from '@/components/MovieCard';
+import { MediaImage } from '@/components/MediaFallback';
 
 function CastDetailContent() {
   const router = useRouter();
@@ -36,6 +41,7 @@ function CastDetailContent() {
   const [isBioExpanded, setIsBioExpanded] = useState(false);
   const [isFavorite, setIsFavorite] = useState(false);
   const [activeTab, setActiveTab] = useState<'all' | 'movie' | 'tv'>('all');
+  const [roleFilter, setRoleFilter] = useState<PersonCreditRoleFilter>('all');
   const [sortBy, setSortBy] = useState<'popular' | 'rating' | 'latest' | 'watched'>('popular');
   const [watchlistIds, setWatchlistIds] = useState<Set<number>>(new Set());
   const [watchedIds, setWatchedIds] = useState<Set<number>>(new Set());
@@ -154,8 +160,8 @@ function CastDetailContent() {
           getPersonImages(personId),
         ]);
         setPerson(details);
-        // Keep valid credits with poster
-        const validCredits = rawCredits.filter((c) => c.poster_path);
+        // Keep all titled credits cleanly (items without posters use MediaFallback)
+        const validCredits = rawCredits.filter((c) => Boolean(c && c.id && (c.title || c.name)));
         setCredits(validCredits);
         setPersonImages(images);
 
@@ -196,6 +202,8 @@ function CastDetailContent() {
       }
     };
 
+    setActiveTab('all');
+    setRoleFilter('all');
     fetchAll();
     loadFavoriteStatus();
     loadSavedLists();
@@ -239,14 +247,35 @@ function CastDetailContent() {
     return m < 0 || (m === 0 && end.getDate() < start.getDate()) ? age - 1 : age;
   };
 
+  const roleScopedCredits = React.useMemo(
+    () => credits.filter((c) => matchesPersonRoleFilter(c, roleFilter)),
+    [credits, roleFilter],
+  );
+
+  const roleFilterTabs = React.useMemo(() => {
+    const counts = getPersonRoleFilterCounts(credits);
+    const definitions: Array<{ key: PersonCreditRoleFilter; label: string }> = [
+      { key: 'acting', label: 'Acting' },
+      { key: 'producing', label: 'Producing' },
+      { key: 'directing', label: 'Directing' },
+      { key: 'writing', label: 'Writing' },
+      { key: 'crew', label: 'Other Crew' },
+    ];
+    const specific = definitions
+      .map((def) => ({ ...def, count: counts[def.key] }))
+      .filter((def) => def.count > 0 || roleFilter === def.key);
+    if (specific.length < 2) return [];
+    return [{ key: 'all' as const, label: 'All Roles', count: credits.length }, ...specific];
+  }, [credits, roleFilter]);
+
   const watchedCount = React.useMemo(() => {
-    return credits.filter((c) => watchedIds.has(c.id)).length;
-  }, [credits, watchedIds]);
+    return roleScopedCredits.filter((c) => watchedIds.has(c.id)).length;
+  }, [roleScopedCredits, watchedIds]);
 
   const filteredAndSortedCredits = React.useMemo(() => {
     let list = credits.filter((item) => {
-      if (activeTab === 'all') return true;
-      return item.media_type === activeTab;
+      if (activeTab !== 'all' && item.media_type !== activeTab) return false;
+      return matchesPersonRoleFilter(item, roleFilter);
     });
 
     if (sortBy === 'watched') {
@@ -278,7 +307,7 @@ function CastDetailContent() {
     }
 
     return list;
-  }, [credits, activeTab, sortBy, watchedIds]);
+  }, [credits, activeTab, roleFilter, sortBy, watchedIds]);
 
   if (loading) {
     return <PageLoading label="Loading cast details" />;
@@ -337,10 +366,15 @@ function CastDetailContent() {
             boxShadow: `0 16px 36px rgba(0, 0, 0, 0.5), 0 0 35px ${dominantAccent}33`,
           } : undefined}
         >
-          <img 
-            src={getImageUrl(person.profile_path, 'w500')} 
-            alt={person.name} 
-            className="cast-photo-large" 
+          <MediaImage
+            path={person.profile_path}
+            imageSize="w500"
+            alt={person.name}
+            variant="person"
+            label={person.name}
+            fallbackSize="lg"
+            className="cast-photo-large"
+            loading="eager"
           />
         </div>
 
@@ -450,22 +484,38 @@ function CastDetailContent() {
                 className={`tab-pill ${activeTab === 'all' ? 'active' : ''}`}
                 onClick={() => setActiveTab('all')}
               >
-                All ({credits.length})
+                All ({roleScopedCredits.length})
               </button>
               <button 
                 className={`tab-pill ${activeTab === 'movie' ? 'active' : ''}`}
                 onClick={() => setActiveTab('movie')}
               >
-                <Film size={14} /> Movies ({credits.filter(c => c.media_type === 'movie').length})
+                <Film size={14} /> Movies ({roleScopedCredits.filter(c => c.media_type === 'movie').length})
               </button>
               <button 
                 className={`tab-pill ${activeTab === 'tv' ? 'active' : ''}`}
                 onClick={() => setActiveTab('tv')}
               >
-                <Tv size={14} /> Shows ({credits.filter(c => c.media_type === 'tv').length})
+                <Tv size={14} /> Shows ({roleScopedCredits.filter(c => c.media_type === 'tv').length})
               </button>
             </div>
           </div>
+
+          {roleFilterTabs.length > 0 && (
+            <div className="role-pills glass">
+              {roleFilterTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  className={`role-pill ${roleFilter === tab.key ? 'active' : ''}`}
+                  onClick={() => setRoleFilter(tab.key)}
+                >
+                  <span>{tab.label}</span>
+                  <span className="role-pill-count">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           {/* Sorting & Filter Tabs: Popular, Top Rated, Latest, Watched */}
           <div className="sort-pills glass">
@@ -505,47 +555,62 @@ function CastDetailContent() {
             <CheckCircle2 size={36} className="empty-icon" />
             <p>
               {sortBy === 'watched'
-                ? `You haven't watched any titles starring ${person.name} yet.`
+                ? `You haven't watched any titles featuring ${person.name} yet.`
                 : 'No titles found for this category.'}
             </p>
           </div>
         ) : (
           <div className="media-grid">
-            {filteredAndSortedCredits.map((item) => (
-              <MovieCard
-                key={`${item.media_type}-${item.id}`}
-                item={item}
-                isAdded={watchlistIds.has(item.id)}
-                isWatched={watchedIds.has(item.id)}
-                toggleWatchlist={async (it, e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  try {
-                    const currentStr = await AsyncStorage.getItem('watchlist');
-                    let currentList = currentStr ? JSON.parse(currentStr) : [];
-                    const targetId = Number(it.id);
-                    if (currentList.some((i: any) => Number(i.id) === targetId)) {
-                      currentList = currentList.filter((i: any) => Number(i.id) !== targetId);
-                      setWatchlistIds(prev => {
-                        const next = new Set(prev);
-                        next.delete(targetId);
-                        return next;
-                      });
-                    } else {
-                      const itemToSave = {
-                        ...it,
-                        id: targetId,
-                        media_type: it.media_type || 'movie',
-                        added_at: Date.now(),
-                      };
-                      currentList = [itemToSave, ...currentList.filter((i: any) => Number(i.id) !== targetId)];
-                      setWatchlistIds(prev => new Set(prev).add(targetId));
-                    }
-                    await AsyncStorage.setItem('watchlist', JSON.stringify(currentList));
-                  } catch {}
-                }}
-              />
-            ))}
+            {filteredAndSortedCredits.map((item) => {
+              const titleText = item.title || item.name || 'Untitled';
+              const roleLabel = item.character || item.job || null;
+              return (
+                <div key={`${item.media_type}-${item.id}`} className="cast-credit-card">
+                  <MovieCard
+                    item={item}
+                    isAdded={watchlistIds.has(item.id)}
+                    isWatched={watchedIds.has(item.id)}
+                    toggleWatchlist={async (it, e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      try {
+                        const currentStr = await AsyncStorage.getItem('watchlist');
+                        let currentList = currentStr ? JSON.parse(currentStr) : [];
+                        const targetId = Number(it.id);
+                        if (currentList.some((i: any) => Number(i.id) === targetId)) {
+                          currentList = currentList.filter((i: any) => Number(i.id) !== targetId);
+                          setWatchlistIds(prev => {
+                            const next = new Set(prev);
+                            next.delete(targetId);
+                            return next;
+                          });
+                        } else {
+                          const itemToSave = {
+                            ...it,
+                            id: targetId,
+                            media_type: it.media_type || 'movie',
+                            added_at: Date.now(),
+                          };
+                          currentList = [itemToSave, ...currentList.filter((i: any) => Number(i.id) !== targetId)];
+                          setWatchlistIds(prev => new Set(prev).add(targetId));
+                        }
+                        await AsyncStorage.setItem('watchlist', JSON.stringify(currentList));
+                      } catch {}
+                    }}
+                  />
+                  <div className="cast-credit-meta">
+                    <Link href={buildDetailUrl(item)} className="cast-credit-title" title={titleText}>
+                      {titleText}
+                    </Link>
+                    {roleLabel && (
+                      <span className="cast-credit-role" title={roleLabel}>
+                        {roleLabel}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
@@ -1142,6 +1207,75 @@ function CastDetailContent() {
           background: var(--cast-ambient-accent, var(--primary));
           color: #fff;
           font-weight: 600;
+        }
+        .role-pills {
+          display: inline-flex;
+          align-items: center;
+          padding: 4px;
+          border-radius: 12px;
+          gap: 6px;
+          flex-wrap: wrap;
+          align-self: flex-start;
+        }
+        .role-pill {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          padding: 5px 12px;
+          border-radius: 8px;
+          background: transparent;
+          border: none;
+          color: var(--foreground-muted);
+          font-size: 12.5px;
+          font-weight: 500;
+          cursor: pointer;
+          transition: var(--transition-fast);
+        }
+        .role-pill:hover {
+          color: var(--foreground);
+          background: rgba(255, 255, 255, 0.06);
+        }
+        .role-pill.active {
+          background: var(--cast-ambient-accent, var(--primary));
+          color: var(--cast-on-accent, #ffffff);
+          font-weight: 600;
+        }
+        .role-pill-count {
+          opacity: 0.78;
+          font-size: 11.5px;
+        }
+        .cast-credit-card {
+          display: flex;
+          flex-direction: column;
+          min-width: 0;
+        }
+        .cast-credit-meta {
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+          padding: 6px 2px 0;
+          min-width: 0;
+        }
+        .cast-credit-title {
+          font-size: 13.5px;
+          font-weight: 600;
+          line-height: 1.3;
+          color: var(--foreground);
+          text-decoration: none;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .cast-credit-title:hover {
+          text-decoration: underline;
+        }
+        .cast-credit-role {
+          font-size: 12px;
+          line-height: 1.3;
+          color: var(--foreground-muted);
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
         }
         .empty-filmography-state {
           display: flex;

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { Star, Heart, Play, Info, Check } from 'lucide-react';
 import { getImageUrl, buildDetailUrl } from '@/utils/tmdb';
+import { MediaImage } from '@/components/MediaFallback';
 import { AsyncStorage } from '@/utils/storage';
 import { recordMediaCast } from '@/utils/castIndexer';
 
@@ -27,7 +28,7 @@ function MovieCard({
   isWatched: propIsWatched,
   onToggleWatched,
 }: MovieCardProps) {
-  if (!item?.poster_path) return null;
+  if (!item?.id) return null;
 
   const titleText = item.title || item.name || 'Untitled';
   const hasRating = typeof item.vote_average === 'number' && item.vote_average > 0;
@@ -199,7 +200,6 @@ function MovieCard({
 
   const detailUrl = buildDetailUrl(item);
   const playerUrl = `/player?id=${item.id}&type=${mediaType}&title=${encodeURIComponent(titleText)}&poster=${encodeURIComponent(item.poster_path || '')}`;
-  const backdropUrl = getImageUrl(item.backdrop_path || item.poster_path, 'w500');
 
   return (
     <div
@@ -214,9 +214,13 @@ function MovieCard({
           className="movie-poster-link"
           aria-label={titleText}
         >
-          <img
-            src={getImageUrl(item.poster_path, 'w342')}
+          <MediaImage
+            path={item.poster_path || item.backdrop_path}
+            imageSize="w342"
             alt={titleText}
+            variant={isTv ? 'tv' : 'poster'}
+            label={titleText}
+            showLabel
             className="card-image"
             loading="lazy"
             decoding="async"
@@ -286,9 +290,12 @@ function MovieCard({
         >
           {/* Popout Media Preview */}
           <div className="popout-media-box">
-            <img
-              src={backdropUrl}
+            <MediaImage
+              path={item.backdrop_path || item.poster_path}
+              imageSize="w500"
               alt={titleText}
+              variant="backdrop"
+              label={titleText}
               className="popout-backdrop-img"
               loading="eager"
             />
@@ -580,6 +587,7 @@ function MovieCard({
 export default React.memo(MovieCard, (prev, next) => {
   return (
     prev.item?.id === next.item?.id &&
+    prev.item?.poster_path === next.item?.poster_path &&
     prev.isAdded === next.isAdded &&
     prev.isWatched === next.isWatched &&
     prev.showTitle === next.showTitle &&

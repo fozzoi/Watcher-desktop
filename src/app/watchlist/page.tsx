@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { AsyncStorage } from '@/utils/storage';
 import { getImageUrl, getPersonDetails, getPersonImages, searchTMDB, GLOBAL_CONFIG, setGlobalConfig, buildDetailUrl } from '@/utils/tmdb';
+import { MediaImage } from '@/components/MediaFallback';
 import {
   formatLibraryItemDate,
   groupLibraryItemsByDate,
@@ -1064,9 +1065,13 @@ export default function WatchListPage() {
                 <div key={`${activeTab}-${mediaType}-${item.id}`} className="library-card-wrapper">
                   <Link href={targetHref} className="card-link">
                     <div className="card-image-box">
-                      <img 
-                        src={getImageUrl(imagePath, 'w342')} 
+                      <MediaImage 
+                        path={imagePath}
+                        imageSize="w342"
                         alt={titleText} 
+                        variant={isArtist ? 'person' : (mediaType === 'tv' ? 'tv' : 'poster')}
+                        label={titleText}
+                        showLabel={!isArtist}
                         className="card-img"
                         loading="lazy"
                       />
