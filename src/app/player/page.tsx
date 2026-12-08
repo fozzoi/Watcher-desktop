@@ -5,22 +5,24 @@ import React, { useEffect, useState, useRef, useCallback, Suspense } from 'react
 import { useRouter, useSearchParams } from 'next/navigation';
 import { 
   ArrowLeft, 
+  ArrowLeftRight,
   SkipBack,
   Loader, 
   AlertTriangle, 
   SkipForward, 
-  Server, 
   Maximize, 
   Minimize, 
-  Volume2, 
-  VolumeX, 
-  RefreshCw,
-  ChevronDown
 } from 'lucide-react';
 import Hls from 'hls.js';
 import { flushPendingCloudProgressSync, getProgress, saveProgress } from '@/utils/progress';
 import { getPlayerPreferences, savePlayerPreferences } from '@/utils/playerPreferences';
 import type { PlayerServer } from '@/utils/playerPreferences';
+import {
+  PROVIDERS,
+  buildProviderUrl,
+  getNextProvider,
+  getProviderLabel,
+} from '@/utils/playerStream';
 import { findAdjacentEpisode, type SeasonEpisodeCount } from '@/utils/playerEpisodes';
 import { getMediaDetails } from '@/utils/tmdb';
 import { AsyncStorage } from '@/utils/storage';
@@ -50,8 +52,9 @@ function PlayerContent() {
   const [loading, setLoading] = useState(true);
   const [activeServer, setActiveServer] = useState<StreamServer>('vidy');
   const [serverPreferenceLoaded, setServerPreferenceLoaded] = useState(false);
-  const [isServerMenuOpen, setIsServerMenuOpen] = useState(false);
-  const [activeProviderName, setActiveProviderName] = useState("Vidy.st");
+  const [controlsVisible, setControlsVisible] = useState(true);
+  const activeProviderName = getProviderLabel(activeServer);
+  const nextServer = getNextProvider(activeServer);
   const [error, setError] = useState<string | null>(null);
   const [posterPath, setPosterPath] = useState(posterParam);
   const [streamElapsed, setStreamElapsed] = useState<{ url: string; seconds: number } | null>(null);
@@ -66,6 +69,8 @@ function PlayerContent() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hlsRef = useRef<Hls | null>(null);
   const streamElapsedRef = useRef<{ url: string; seconds: number }>({ url: '', seconds: 0 });
+  const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isHoveringHudRef = useRef(false);
   const lastSavedPosRef = useRef(0);
   const lastDurationRef = useRef(0);
   const sessionStartTimeRef = useRef(Date.now());
@@ -195,12 +200,40 @@ function PlayerContent() {
     lastDurationRef.current = 0;
   }, [season, episode]);
 
+  const scheduleControlsHide = useCallback(() => {
+    if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+    if (isHoveringHudRef.current) return;
+    controlsTimeoutRef.current = setTimeout(() => {
+      if (!isHoveringHudRef.current) {
+        setControlsVisible(false);
+      }
+    }, 3500);
+  }, []);
+
+  const resetControlsTimeout = useCallback(() => {
+    setControlsVisible(true);
+    scheduleControlsHide();
+  }, [scheduleControlsHide]);
+
+  useEffect(() => {
+    resetControlsTimeout();
+    return () => {
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+    };
+  }, [resetControlsTimeout, activeServer, season, episode]);
+
+  const effectiveControlsVisible = controlsVisible || loading || Boolean(error);
+
   const selectServer = (server: StreamServer) => {
     setActiveServer(server);
-    setIsServerMenuOpen(false);
+    resetControlsTimeout();
     void savePlayerPreferences(undefined, { preferredServer: server }).catch((error) => {
       console.error('Failed to save preferred streaming server:', error);
     });
+  };
+
+  const switchSource = () => {
+    selectServer(nextServer);
   };
 
   // Load poster if not passed
@@ -251,83 +284,32 @@ function PlayerContent() {
       setError(null);
 
       try {
-        if (activeServer === 'vidsrc') {
-        setActiveProviderName("VidSrc Cloud");
-        const url = isTv 
-          ? `https://vidsrc.pm/embed/tv/${tmdbId}/${season}/${episode}?autoplay=1`
-          : `https://vidsrc.pm/embed/movie/${tmdbId}?autoplay=1`;
+        let savedSecs = 0;
+        if (activeServer === 'vidy') {
+          const savedProgress = await getProgress(tmdbId, typeStr as 'movie' | 'tv', season, episode);
+          savedSecs = Math.floor(savedProgress?.position || 0);
+        }
+        if (!isMounted) return;
+        const url = buildProviderUrl(
+          activeServer,
+          tmdbId,
+          typeStr as 'movie' | 'tv',
+          season,
+          episode,
+          savedSecs,
+        );
         setStreamData({ is_m3u8: false, stream_url: url });
-        setLoading(false);
-        return;
-      }
-
-      if (activeServer === 'vidy') {
-        setActiveProviderName("Vidy.st");
-        const savedProgress = await getProgress(tmdbId, typeStr as 'movie' | 'tv', season, episode);
-        const savedSecs = Math.floor(savedProgress?.position || 0);
-        const progressParam = savedSecs > 10 ? `&progress=${savedSecs}` : '';
-        const defaultVidyUrl = isTv
-          ? `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=E50914&nextEpisode=true&episodeSelector=true&autoplayNextEpisode=true&autoplay=true&autoplay=1&autoPlay=true${progressParam}`
-          : `https://www.vidy.st/movie/${tmdbId}?color=E50914&autoplay=true&autoplay=1&autoPlay=true${progressParam}`;
-        setStreamData({ is_m3u8: false, stream_url: defaultVidyUrl });
-        setLoading(false);
-        return;
-      }
-
-      if (activeServer === 'twoembed') {
-        setActiveProviderName("2Embed Player");
-        const url = isTv 
-          ? `https://www.2embed.cc/embedtv/${tmdbId}&s=${season}&e=${episode}&autoplay=1`
-          : `https://www.2embed.cc/embed/${tmdbId}?autoplay=1`;
-        setStreamData({ is_m3u8: false, stream_url: url });
-        setLoading(false);
-        return;
-      }
-
-      if (activeServer === 'multiembed') {
-        setActiveProviderName("MultiEmbed Player");
-        const url = isTv 
-          ? `https://multiembed.mov/?video_id=${tmdbId}&tmdb=1&s=${season}&e=${episode}&autoplay=1`
-          : `https://multiembed.mov/?video_id=${tmdbId}&tmdb=1&autoplay=1`;
-        setStreamData({ is_m3u8: false, stream_url: url });
-        setLoading(false);
-        return;
-      }
-
-      if (activeServer === 'autoembed') {
-        setActiveProviderName("AutoEmbed Player");
-        const url = isTv 
-          ? `https://player.autoembed.cc/embed/tv/${tmdbId}/${season}/${episode}?autoplay=1`
-          : `https://player.autoembed.cc/embed/movie/${tmdbId}?autoplay=1`;
-        setStreamData({ is_m3u8: false, stream_url: url });
-        setLoading(false);
-        return;
-      }
-
-      if (activeServer === 'vidlink') {
-        setActiveProviderName("VidLink Cloud");
-        const url = isTv 
-          ? `https://vidlink.pro/tv/${tmdbId}/${season}/${episode}?autoplay=1`
-          : `https://vidlink.pro/movie/${tmdbId}?autoplay=1`;
-        setStreamData({ is_m3u8: false, stream_url: url });
-        setLoading(false);
-        return;
-      }
-
-      // Default fallback to Vidy
-      setActiveProviderName("Vidy.st");
-      const defaultVidyUrl = isTv
-        ? `https://www.vidy.st/tv/${tmdbId}/${season}/${episode}?color=E50914&nextEpisode=true&episodeSelector=true&autoplayNextEpisode=true&autoplay=true&autoplay=1&autoPlay=true`
-        : `https://www.vidy.st/movie/${tmdbId}?color=E50914&autoplay=true&autoplay=1&autoPlay=true`;
-      setStreamData({ is_m3u8: false, stream_url: defaultVidyUrl });
-      setLoading(false);
-      } catch (err: any) {
+      } catch {
         if (isMounted) {
-          const fallbackUrl = isTv 
-            ? `https://vidsrc.pm/embed/tv/${tmdbId}/${season}/${episode}?autoplay=1`
-            : `https://vidsrc.pm/embed/movie/${tmdbId}?autoplay=1`;
+          const fallbackUrl = buildProviderUrl(
+            'vidlink',
+            tmdbId,
+            typeStr as 'movie' | 'tv',
+            season,
+            episode,
+            0,
+          );
           setStreamData({ is_m3u8: false, stream_url: fallbackUrl });
-          setActiveProviderName("VidSrc Cloud (Auto)");
         }
       } finally {
         if (isMounted) setLoading(false);
@@ -690,86 +672,68 @@ function PlayerContent() {
   const goToPreviousEpisode = () => navigateEpisode(previousEpisode, false);
 
   return (
-    <div ref={playerContainerRef} className="player-fullscreen-container">
-      {/* Top Floating bar */}
-      <div className="player-control-header">
-        <div className="header-left-actions">
-          <button className="exit-btn" onClick={handleExit} title="Exit player and return to media details">
-            <ArrowLeft size={18} />
-            <span>Back</span>
-          </button>
+    <div
+      ref={playerContainerRef}
+      className="player-fullscreen-container"
+      onMouseMove={resetControlsTimeout}
+      onTouchStart={resetControlsTimeout}
+    >
+      {/* Top hover trigger strip so moving cursor to top of iframe reveals the floating pill */}
+      <div
+        className="hud-reveal-zone"
+        onMouseEnter={resetControlsTimeout}
+        onMouseMove={resetControlsTimeout}
+        aria-hidden="true"
+      />
 
-          {/* Server Switcher Dropdown */}
-          <div className="server-switcher-container">
-            <button 
-              className="server-trigger-btn"
-              onClick={() => setIsServerMenuOpen(!isServerMenuOpen)}
-              title="Switch streaming server"
-            >
-              <Server size={14} />
-              <span>{activeProviderName}</span>
-              <ChevronDown size={14} />
-            </button>
-
-            {isServerMenuOpen && (
-              <div className="server-dropdown glass-premium">
-                <button 
-                  className={activeServer === 'vidy' ? 'active' : ''}
-                  onClick={() => selectServer('vidy')}
-                >
-                  <span className="server-name">Vidy.st</span>
-                  <span className="server-badge">Fast &amp; Clean</span>
-                </button>
-                <button 
-                  className={activeServer === 'vidlink' ? 'active' : ''}
-                  onClick={() => selectServer('vidlink')}
-                >
-                  <span className="server-name">VidLink Cloud</span>
-                  <span className="server-badge">Ultra HD</span>
-                </button>
-                <button 
-                  className={activeServer === 'vidsrc' ? 'active' : ''}
-                  onClick={() => selectServer('vidsrc')}
-                >
-                  <span className="server-name">VidSrc Cloud</span>
-                </button>
-                <button 
-                  className={activeServer === 'autoembed' ? 'active' : ''}
-                  onClick={() => selectServer('autoembed')}
-                >
-                  <span className="server-name">AutoEmbed</span>
-                </button>
-                <button 
-                  className={activeServer === 'multiembed' ? 'active' : ''}
-                  onClick={() => selectServer('multiembed')}
-                >
-                  <span className="server-name">MultiEmbed</span>
-                </button>
-                <button 
-                  className={activeServer === 'twoembed' ? 'active' : ''}
-                  onClick={() => selectServer('twoembed')}
-                >
-                  <span className="server-name">2Embed Player</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="header-right-actions">
-          <div className="media-info">
-            <h3>{titleStr}</h3>
-            {isTv && <span>Season {season}, Episode {episode}</span>}
-          </div>
+      {/* Floating Center Pill HUD: Back | Source | Fullscreen (matches Android player) */}
+      <div
+        className={`hud-container ${effectiveControlsVisible ? 'visible' : 'hidden'}`}
+        onMouseEnter={() => {
+          isHoveringHudRef.current = true;
+          setControlsVisible(true);
+          if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+        }}
+        onMouseLeave={() => {
+          isHoveringHudRef.current = false;
+          scheduleControlsHide();
+        }}
+      >
+        <div className="hud-capsule" role="toolbar" aria-label="Player controls">
           <button
             type="button"
-            className="fullscreen-btn"
+            className="hud-btn"
+            onClick={handleExit}
+            title="Exit player and return to details"
+            aria-label="Exit player and return to details"
+          >
+            <ArrowLeft size={16} />
+          </button>
+
+          <span className="hud-divider" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="hud-btn hud-source-btn"
+            onClick={switchSource}
+            title={`Switch source (next: ${getProviderLabel(nextServer)})`}
+            aria-label={`Current source ${activeProviderName}. Switch to ${getProviderLabel(nextServer)}`}
+          >
+            <span>{activeProviderName}</span>
+            <ArrowLeftRight size={13} className="hud-swap-icon" />
+          </button>
+
+          <span className="hud-divider" aria-hidden="true" />
+
+          <button
+            type="button"
+            className="hud-btn"
             onClick={toggleFullscreen}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen (keeps episode controls visible)'}
             aria-pressed={isFullscreen}
           >
-            {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
+            {isFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
           </button>
         </div>
       </div>
@@ -787,22 +751,20 @@ function PlayerContent() {
             <h3>Playback Connection Failed</h3>
             <p>{error}</p>
             <div className="error-actions">
-              <button className="btn-secondary" onClick={() => selectServer('vidsrc')}>
-                Try VidSrc
+              <button type="button" className="btn-primary" onClick={switchSource}>
+                Switch to {getProviderLabel(nextServer)}
               </button>
-              <button className="btn-secondary" onClick={() => selectServer('vidy')}>
-                Try Vidy.st
-              </button>
-              <button className="btn-secondary" onClick={() => selectServer('twoembed')}>
-                Try 2Embed
-              </button>
-              <button className="btn-secondary" onClick={() => selectServer('multiembed')}>
-                Try MultiEmbed
-              </button>
-              <button className="btn-secondary" onClick={() => selectServer('autoembed')}>
-                Try AutoEmbed
-              </button>
-              <button className="btn-primary" onClick={handleExit}>
+              {PROVIDERS.filter((p) => p.id !== activeServer && p.id !== nextServer).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => selectServer(p.id)}
+                >
+                  Try {p.label}
+                </button>
+              ))}
+              <button type="button" className="btn-secondary" onClick={handleExit}>
                 Back to Details
               </button>
             </div>
@@ -887,180 +849,88 @@ function PlayerContent() {
           background: #000;
         }
 
-        .player-control-header {
+        .hud-reveal-zone {
           position: absolute;
           top: 0;
           left: 0;
           right: 0;
-          height: 72px;
-          background: linear-gradient(to bottom, rgba(0,0,0,0.9) 0%, rgba(0,0,0,0.4) 70%, transparent 100%);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          padding: 0 28px;
-          z-index: 100;
+          height: 24px;
+          z-index: 140;
           pointer-events: auto;
-          transition: opacity 0.3s ease;
         }
 
-        .header-left-actions {
-          display: flex;
-          align-items: center;
-          gap: 14px;
-        }
-
-        .exit-btn {
-          background: rgba(255, 255, 255, 0.08);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          border-radius: 30px;
-          color: var(--foreground);
-          padding: 8px 18px;
-          font-size: 13.5px;
-          font-weight: 600;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          cursor: pointer;
-          transition: var(--transition-smooth);
-        }
-
-        .exit-btn:hover {
-          background: var(--primary-gradient);
-          border-color: transparent;
-          box-shadow: 0 0 12px var(--primary-glow);
-        }
-
-        .server-switcher-container {
-          position: relative;
-        }
-
-        .server-trigger-btn {
-          background: rgba(0, 0, 0, 0.6);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          border-radius: 20px;
-          color: var(--foreground);
-          padding: 7px 14px;
-          font-size: 12.5px;
-          font-weight: 600;
-          display: flex;
-          align-items: center;
-          gap: 8px;
-          cursor: pointer;
-          transition: var(--transition-smooth);
-        }
-
-        .server-trigger-btn:hover {
-          background: rgba(255, 255, 255, 0.12);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-        }
-
-        .server-dropdown {
+        .hud-container {
           position: absolute;
-          top: 100%;
-          left: 0;
-          margin-top: 8px;
-          width: 245px;
-          border-radius: var(--border-radius-md);
-          overflow: hidden;
-          z-index: 200;
+          top: 18px;
+          left: 50%;
+          transform: translateX(-50%);
+          z-index: 150;
           display: flex;
-          flex-direction: column;
-          border: 1px solid var(--card-border);
-          box-shadow: 0 12px 30px rgba(0,0,0,0.7);
-          background: rgba(20, 20, 26, 0.82);
-          backdrop-filter: blur(20px) saturate(180%);
-          -webkit-backdrop-filter: blur(20px) saturate(180%);
+          align-items: center;
+          justify-content: center;
+          transition: opacity 0.25s ease, transform 0.25s ease;
         }
 
-        .server-dropdown button {
+        .hud-container.visible {
+          opacity: 1;
+          pointer-events: auto;
+        }
+
+        .hud-container.hidden {
+          opacity: 0;
+          pointer-events: none;
+          transform: translateX(-50%) translateY(-6px);
+        }
+
+        .hud-capsule {
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          padding: 7px 14px;
+          border-radius: 999px;
+          background: rgba(15, 15, 15, 0.9);
+          backdrop-filter: blur(16px) saturate(160%);
+          -webkit-backdrop-filter: blur(16px) saturate(160%);
+          border: 1px solid rgba(255, 255, 255, 0.22);
+          box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+          color: #fff;
+          white-space: nowrap;
+        }
+
+        .hud-btn {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          gap: 6px;
+          padding: 2px 4px;
           background: transparent;
           border: none;
-          padding: 10px 14px;
-          color: var(--foreground-muted);
-          font-size: 12.5px;
-          font-weight: 600;
-          text-align: left;
-          cursor: pointer;
-          transition: var(--transition-smooth);
-          display: flex;
-          align-items: center;
-          justify-content: space-between;
-          gap: 8px;
-        }
-
-        .server-dropdown button:hover {
-          background: var(--sidebar-hover);
-          color: var(--foreground);
-        }
-
-        .server-dropdown button.active {
-          background: rgba(229, 9, 20, 0.15);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          color: var(--primary);
-          font-weight: 700;
-        }
-
-        .server-badge {
-          font-size: 10px;
-          font-weight: 700;
-          background: rgba(229, 9, 20, 0.25);
-          backdrop-filter: blur(12px);
-          -webkit-backdrop-filter: blur(12px);
-          color: #ff7676;
-          padding: 2px 6px;
-          border-radius: 4px;
-          text-transform: uppercase;
-          letter-spacing: 0.5px;
-        }
-
-        .media-info {
-          display: flex;
-          flex-direction: column;
-          align-items: flex-end;
-          color: var(--foreground);
-          text-align: right;
-        }
-
-        .media-info h3 {
-          font-size: 15px;
-          font-weight: 700;
-          letter-spacing: 0.2px;
-        }
-
-        .media-info span {
-          font-size: 12px;
-          color: var(--foreground-muted);
-        }
-
-        .header-right-actions {
-          display: flex;
-          align-items: center;
-          gap: 16px;
-        }
-
-        .fullscreen-btn {
-          width: 40px;
-          height: 40px;
-          display: grid;
-          place-items: center;
-          border: 1px solid rgba(255, 255, 255, 0.18);
-          border-radius: 50%;
-          background: rgba(0, 0, 0, 0.55);
           color: #fff;
+          font-size: 12.5px;
+          font-weight: 700;
           cursor: pointer;
-          transition: var(--transition-smooth);
+          border-radius: 999px;
+          transition: opacity 0.15s ease, transform 0.15s ease;
         }
 
-        .fullscreen-btn:hover {
-          background: rgba(255, 255, 255, 0.16);
+        .hud-btn:hover {
+          opacity: 0.85;
+          transform: scale(1.03);
+        }
+
+        .hud-btn:active {
+          transform: scale(0.96);
+        }
+
+        .hud-swap-icon {
+          color: rgba(255, 255, 255, 0.72);
+        }
+
+        .hud-divider {
+          width: 1px;
+          height: 14px;
+          background: rgba(255, 255, 255, 0.22);
+          flex-shrink: 0;
         }
 
         .video-player-frame {
@@ -1127,12 +997,8 @@ function PlayerContent() {
         }
 
         @media (max-width: 640px) {
-          .player-control-header { padding: 0 12px; }
-          .header-left-actions { gap: 8px; }
-          .header-right-actions { gap: 8px; }
-          .media-info h3 { font-size: 12px; }
-          .media-info span { font-size: 10px; }
-          .fullscreen-btn { width: 36px; height: 36px; }
+          .hud-container { top: 14px; }
+          .hud-capsule { padding: 6px 12px; gap: 8px; }
           .episode-navigation-btn {
             bottom: 20px;
             padding: 12px 14px;

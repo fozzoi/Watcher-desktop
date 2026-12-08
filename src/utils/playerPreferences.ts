@@ -5,7 +5,7 @@ import { AsyncStorage } from './storage';
 const PLAYER_PREFERENCES_KEY = '@player_preferences';
 
 export type PlayerQuality = 'auto' | '1080p' | '720p' | '480p';
-export type PlayerServer = 'vidy' | 'vidlink' | 'vidsrc' | 'autoembed' | 'multiembed' | 'twoembed';
+export type PlayerServer = 'vidy' | 'vidlink' | 'atlantic' | 'movy';
 
 export interface PlayerPreferences {
   volume: number;
@@ -30,7 +30,7 @@ export const DEFAULT_PLAYER_PREFERENCES: PlayerPreferences = {
   preferredServer: 'vidy',
 };
 
-const SERVERS: PlayerServer[] = ['vidy', 'vidlink', 'vidsrc', 'autoembed', 'multiembed', 'twoembed'];
+const SERVERS: PlayerServer[] = ['vidy', 'vidlink', 'atlantic', 'movy'];
 
 const normalize = (prefs: Partial<PlayerPreferences>): Partial<PlayerPreferences> => ({
   ...prefs,
