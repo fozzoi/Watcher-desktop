@@ -456,25 +456,34 @@ export const buildDetailUrl = (item: any): string => {
   return `/detail?${params.toString()}`;
 };
 
-const fetchWithCache = async (
+const prepareTmdbParams = (
   endpoint: string,
-  params: Record<string, any> = {},
-  options?: { forceRefresh?: boolean },
-) => {
+  rawParams: Record<string, any> = {},
+): Record<string, any> => {
+  const params = { ...rawParams };
   if (GLOBAL_CONFIG.nsfwFilterEnabled) {
     params.include_adult = false;
     if (endpoint.includes('discover')) {
-      params.certification_country = "US"; 
-      params['certification.lte'] = "PG-13"; 
+      params.certification_country = "US";
+      params['certification.lte'] = "PG-13";
     }
   } else {
-    params.include_adult = true; 
+    params.include_adult = true;
   }
 
   // TMDB /search/collection throws 422 if include_adult is provided
   if (endpoint.includes('/collection')) {
     delete params.include_adult;
   }
+  return params;
+};
+
+const fetchWithCache = async (
+  endpoint: string,
+  rawParams: Record<string, any> = {},
+  options?: { forceRefresh?: boolean },
+) => {
+  const params = prepareTmdbParams(endpoint, rawParams);
 
   const cacheKey = createCacheKey(endpoint, params);
   const cached = requestCache.get(cacheKey);
@@ -550,6 +559,87 @@ const fetchWithCache = async (
   } finally {
     inFlightRequests.delete(cacheKey);
   }
+};
+
+const fetchBatchWithCache = async (
+  requests: Array<{ id: string; endpoint: string; params?: Record<string, any> }>,
+  options?: { forceRefresh?: boolean },
+): Promise<Record<string, any>> => {
+  const output: Record<string, any> = {};
+  const missing: Array<{ id: string; endpoint: string; params: Record<string, any>; cacheKey: string }> = [];
+
+  for (const item of requests) {
+    const params = prepareTmdbParams(item.endpoint, item.params || {});
+    const cacheKey = createCacheKey(item.endpoint, params);
+
+    if (!options?.forceRefresh) {
+      const memCached = requestCache.get(cacheKey);
+      if (memCached && (Date.now() - memCached.timestamp) < CACHE_TTL_MS) {
+        output[item.id] = memCached.data;
+        continue;
+      }
+      const diskCached = getPersistentCache(cacheKey);
+      if (diskCached) {
+        requestCache.set(cacheKey, { data: diskCached, timestamp: Date.now() });
+        output[item.id] = diskCached;
+        continue;
+      }
+    }
+
+    missing.push({ id: item.id, endpoint: item.endpoint, params, cacheKey });
+  }
+
+  if (missing.length === 0) {
+    return output;
+  }
+
+  // Chunk into groups of <= 60 (watcher-api GENERIC_BATCH_LIMIT)
+  for (let i = 0; i < missing.length; i += 60) {
+    const chunk = missing.slice(i, i + 60);
+    try {
+      const response = await tmdbApi.post('', {
+        endpoint: '/batch',
+        requests: chunk.map(({ id, endpoint, params }) => ({ id, endpoint, params })),
+      });
+      const batchResults = response.data?.results;
+      if (!batchResults || typeof batchResults !== 'object') {
+        throw new Error('Invalid batch response');
+      }
+
+      for (const reqItem of chunk) {
+        const entry = batchResults[reqItem.id];
+        if (entry?.status === 'ok' && entry.data !== undefined) {
+          if (requestCache.size >= MAX_REQUEST_CACHE_ENTRIES) {
+            const oldestKey = requestCache.keys().next().value;
+            if (oldestKey) requestCache.delete(oldestKey);
+          }
+          requestCache.set(reqItem.cacheKey, { data: entry.data, timestamp: Date.now() });
+          if (
+            reqItem.endpoint.startsWith('/movie') ||
+            reqItem.endpoint.startsWith('/tv') ||
+            reqItem.endpoint.startsWith('/discover') ||
+            reqItem.endpoint.startsWith('/trending')
+          ) {
+            setPersistentCache(reqItem.cacheKey, entry.data);
+          }
+          output[reqItem.id] = entry.data;
+        }
+      }
+    } catch {
+      // Fallback to individual requests if batch call fails or hits batch rate limit
+      await Promise.all(
+        chunk.map(async (reqItem) => {
+          try {
+            output[reqItem.id] = await fetchWithCache(reqItem.endpoint, reqItem.params, options);
+          } catch {
+            // Individual failure handled by callers
+          }
+        }),
+      );
+    }
+  }
+
+  return output;
 };
 
 const fetchDoublePage = async (endpoint: string, params: any = {}, mediaType: "movie" | "tv") => {
@@ -1688,14 +1778,9 @@ export const fetchExploreHomeContent = async (
     ["/trending/movie/week", "/trending/tv/week", "/movie/top_rated", "/movie/upcoming", "/discover/movie", "/discover/tv", "/person/"].forEach(clearCache);
   }
 
-  const onePage = async (endpoint: string, params: Record<string, unknown>, type: "movie" | "tv") => {
-    try {
-      const data = await fetchWithCache(endpoint, { ...params, page: 1 });
-      const results = (data.results || []) as Record<string, unknown>[];
-      return results.slice(0, 12).map((item) => ({ ...formatBasicItemData(item), media_type: type }));
-    } catch {
-      return [];
-    }
+  const formatPage = (data: any, type: "movie" | "tv") => {
+    const results = (data?.results || []) as Record<string, unknown>[];
+    return results.slice(0, 12).map((item) => ({ ...formatBasicItemData(item), media_type: type }));
   };
 
   const genreParams = genreFilterId ? { with_genres: genreFilterId, sort_by: "popularity.desc" } : {};
@@ -1713,20 +1798,49 @@ export const fetchExploreHomeContent = async (
     ...genreParams,
   };
 
-  const [movies, series, topRated, upcoming, hiddenGems, languageResults, actorResults, genreResults] = await Promise.all([
-    onePage(movieEndpoint, genreParams, "movie"),
-    onePage(tvEndpoint, genreParams, "tv"),
-    onePage(topEndpoint, topParams, "movie"),
-    onePage("/movie/upcoming", { region: "US" }, "movie"),
-    onePage("/discover/movie", hiddenParams, "movie"),
-    Promise.all(selectedLanguages.map(async (language) => {
-      const [languageMovies, languageTV] = await Promise.all([
-        onePage("/discover/movie", { with_original_language: language, sort_by: "popularity.desc" }, "movie"),
-        onePage("/discover/tv", { with_original_language: language, sort_by: "popularity.desc" }, "tv"),
-      ]);
-      return [language, { movies: languageMovies, tv: languageTV }] as const;
-    })),
-    Promise.all(selectedActors.map(async (actor) => {
+  const batchRequests: Array<{ id: string; endpoint: string; params?: Record<string, any> }> = [
+    { id: "movies", endpoint: movieEndpoint, params: { ...genreParams, page: 1 } },
+    { id: "series", endpoint: tvEndpoint, params: { ...genreParams, page: 1 } },
+    { id: "topRated", endpoint: topEndpoint, params: { ...topParams, page: 1 } },
+    { id: "upcoming", endpoint: "/movie/upcoming", params: { region: "US", page: 1 } },
+    { id: "hiddenGems", endpoint: "/discover/movie", params: { ...hiddenParams, page: 1 } },
+  ];
+
+  for (const language of selectedLanguages) {
+    batchRequests.push(
+      { id: `lang_${language}_movie`, endpoint: "/discover/movie", params: { with_original_language: language, sort_by: "popularity.desc", page: 1 } },
+      { id: `lang_${language}_tv`, endpoint: "/discover/tv", params: { with_original_language: language, sort_by: "popularity.desc", page: 1 } },
+    );
+  }
+
+  for (const actor of selectedActors) {
+    batchRequests.push({ id: `actor_${actor.id}`, endpoint: `/person/${actor.id}/combined_credits` });
+  }
+
+  for (const id of selectedGenres) {
+    batchRequests.push({ id: `genre_${id}`, endpoint: "/discover/movie", params: { with_genres: id, sort_by: "popularity.desc", page: 1 } });
+  }
+
+  const batchData = await fetchBatchWithCache(batchRequests, { forceRefresh });
+
+  const movies = formatPage(batchData.movies, "movie");
+  const series = formatPage(batchData.series, "tv");
+  const topRated = formatPage(batchData.topRated, "movie");
+  const upcoming = formatPage(batchData.upcoming, "movie");
+  const hiddenGems = formatPage(batchData.hiddenGems, "movie");
+
+  const langData = Object.fromEntries(
+    selectedLanguages.map((language) => [
+      language,
+      {
+        movies: formatPage(batchData[`lang_${language}_movie`], "movie"),
+        tv: formatPage(batchData[`lang_${language}_tv`], "tv"),
+      },
+    ]),
+  );
+
+  const actorResults = await Promise.all(
+    selectedActors.map(async (actor) => {
       try {
         const credits = await getPersonCombinedCredits(actor.id);
         return {
@@ -1737,14 +1851,13 @@ export const fetchExploreHomeContent = async (
       } catch {
         return null;
       }
-    })),
-    Promise.all(selectedGenres.map(async (id) => ({
-      genreId: id,
-      items: await onePage("/discover/movie", { with_genres: id, sort_by: "popularity.desc" }, "movie"),
-    }))),
-  ]);
+    }),
+  );
 
-  const langData = Object.fromEntries(languageResults);
+  const genreResults = selectedGenres.map((id) => ({
+    genreId: id,
+    items: formatPage(batchData[`genre_${id}`], "movie"),
+  }));
   const result = {
     heroMovies: movies.slice(0, 8),
     trendingMovies: movies,

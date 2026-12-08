@@ -8,6 +8,7 @@ import {
   ExploreContinueWatching,
   ExploreGenrePicker,
   ExploreHero,
+  ExploreHeroSkeleton,
   ExploreLoading,
   ExploreProgress,
   ExploreSearchGrid,
@@ -301,9 +302,11 @@ export default function ExplorePage() {
           <ExploreSearchGrid query={query} results={searchResults} loading={searching} savedIds={savedIds} onToggle={toggleWatchlist} />
         ) : (
           <>
-            {featuredItems.length > 0 && (
+            {featuredItems.length > 0 ? (
               <ExploreHero items={featuredItems} savedIds={savedIds} onToggle={toggleWatchlist} />
-            )}
+            ) : loading && !feed ? (
+              <ExploreHeroSkeleton />
+            ) : null}
 
             <section className="mb-7">
               <div className="mb-2 flex flex-wrap items-end justify-between gap-2">

@@ -16,7 +16,6 @@ import {
 import type { WatchProgress } from "@/utils/progress";
 import { getImageUrl, buildDetailUrl, type TMDBResult } from "@/utils/tmdb";
 import { GENRE_DATA } from "./ExploreConstants";
-import PageLoading from "@/components/PageLoading";
 
 export type ExploreRowData = {
   title: string;
@@ -428,9 +427,50 @@ export function ExploreContinueWatching({
   );
 }
 
+export function ExploreHeroSkeleton() {
+  return (
+    <div
+      className="mb-6 min-h-[300px] animate-pulse overflow-hidden rounded-[24px] border border-[var(--card-border)] bg-[var(--card-bg)] p-6 shadow-[0_18px_44px_rgba(0,0,0,0.25)] sm:min-h-[350px] sm:p-10 lg:min-h-[380px] lg:p-12"
+      aria-hidden="true"
+    >
+      <div className="flex h-full min-h-[252px] max-w-2xl flex-col justify-end sm:min-h-[270px] lg:min-h-[284px]">
+        <div className="mb-3 h-3 w-20 rounded-full bg-[var(--card-border)]" />
+        <div className="h-9 w-3/4 rounded-xl bg-[var(--card-border)] sm:h-12" />
+        <div className="mt-3 flex gap-3">
+          <div className="h-4 w-14 rounded-full bg-[var(--card-border)]" />
+          <div className="h-4 w-12 rounded-full bg-[var(--card-border)]" />
+          <div className="h-4 w-12 rounded-full bg-[var(--card-border)]" />
+        </div>
+        <div className="mt-5 flex gap-3">
+          <div className="h-11 w-36 rounded-xl bg-[var(--card-border)]" />
+          <div className="h-11 w-40 rounded-xl bg-[var(--card-border)]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ExploreLoading({ label }: { label: string }) {
   return (
-    <PageLoading label={label} className="min-h-[32vh] px-6" />
+    <div className="space-y-8" role="status" aria-label={label} aria-live="polite">
+      {[0, 1, 2].map((rowIndex) => (
+        <section key={rowIndex} aria-hidden="true">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="h-7 w-44 animate-pulse rounded-lg bg-[var(--card-border)]" />
+            <div className="h-5 w-20 animate-pulse rounded-full bg-[var(--card-border)]" />
+          </div>
+          <div className="-mx-4 flex gap-3 overflow-hidden px-5 sm:-mx-5 sm:gap-4 sm:px-6">
+            {[0, 1, 2, 3, 4, 5, 6, 7].map((cardIndex) => (
+              <div key={cardIndex} className="w-[148px] shrink-0 animate-pulse sm:w-[170px]">
+                <div className="aspect-[2/3] w-full rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)]" />
+                <div className="mt-2.5 h-4 w-4/5 rounded bg-[var(--card-border)]" />
+                <div className="mt-1.5 h-3 w-1/2 rounded bg-[var(--card-border)]" />
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }
 
