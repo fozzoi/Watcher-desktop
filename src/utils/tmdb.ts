@@ -1758,10 +1758,13 @@ export const fetchExploreHomeContent = async (
   favoriteActors: { id: number; name: string }[] = [],
   forceRefresh = false,
 ) => {
-  const selectedLanguages = (languages || []).filter((language) => language && language !== "en").slice(0, 1);
+  const userLangs = Array.from(new Set((languages && languages.length > 0 ? languages : ["en"]).filter(Boolean)));
+  const langFilter = userLangs.join("|");
+  const hasNonEnglish = userLangs.some((l) => l !== "en");
+  const selectedLanguages = userLangs.filter((language) => language !== "en").slice(0, 4);
   const selectedGenres = genreFilterId ? [] : (preferredGenreIds || []).slice(0, 1);
   const selectedActors = (favoriteActors || []).slice(0, 1);
-  const cacheKey = `EXPLORE_HOME_V1_${genreFilterId || "ALL"}_${selectedLanguages.join("_")}_${selectedGenres.join("_")}_${selectedActors.map((actor) => actor.id).join("_")}`;
+  const cacheKey = `EXPLORE_HOME_V2_${genreFilterId || "ALL"}_${userLangs.join("_")}_${selectedGenres.join("_")}_${selectedActors.map((actor) => actor.id).join("_")}`;
   const cacheLifetime = 1000 * 60 * 20;
 
   if (!forceRefresh) {
@@ -1783,26 +1786,29 @@ export const fetchExploreHomeContent = async (
     return results.slice(0, 12).map((item) => ({ ...formatBasicItemData(item), media_type: type }));
   };
 
-  const genreParams = genreFilterId ? { with_genres: genreFilterId, sort_by: "popularity.desc" } : {};
-  const movieEndpoint = genreFilterId ? "/discover/movie" : "/trending/movie/week";
-  const tvEndpoint = genreFilterId ? "/discover/tv" : "/trending/tv/week";
-  const topEndpoint = genreFilterId ? "/discover/movie" : "/movie/top_rated";
-  const topParams = genreFilterId
-    ? { ...genreParams, sort_by: "vote_average.desc", "vote_count.gte": 300 }
-    : {};
+  const todayStr = new Date().toISOString().split("T")[0];
+  const genreParams = genreFilterId ? { with_genres: genreFilterId } : {};
+  const langParams = { with_original_language: langFilter };
+  const topParams = {
+    ...genreParams,
+    ...langParams,
+    sort_by: "vote_average.desc",
+    "vote_count.gte": hasNonEnglish ? 25 : 200,
+  };
   const hiddenParams = {
     "vote_average.gte": 7.5,
-    "vote_count.gte": 100,
+    "vote_count.gte": hasNonEnglish ? 15 : 100,
     "vote_count.lte": 3000,
     sort_by: "vote_average.desc",
     ...genreParams,
+    ...langParams,
   };
 
   const batchRequests: Array<{ id: string; endpoint: string; params?: Record<string, any> }> = [
-    { id: "movies", endpoint: movieEndpoint, params: { ...genreParams, page: 1 } },
-    { id: "series", endpoint: tvEndpoint, params: { ...genreParams, page: 1 } },
-    { id: "topRated", endpoint: topEndpoint, params: { ...topParams, page: 1 } },
-    { id: "upcoming", endpoint: "/movie/upcoming", params: { region: "US", page: 1 } },
+    { id: "movies", endpoint: "/discover/movie", params: { ...genreParams, ...langParams, sort_by: "popularity.desc", page: 1 } },
+    { id: "series", endpoint: "/discover/tv", params: { ...genreParams, ...langParams, sort_by: "popularity.desc", page: 1 } },
+    { id: "topRated", endpoint: "/discover/movie", params: { ...topParams, page: 1 } },
+    { id: "upcoming", endpoint: "/discover/movie", params: { ...genreParams, ...langParams, "primary_release_date.gte": todayStr, sort_by: "popularity.desc", page: 1 } },
     { id: "hiddenGems", endpoint: "/discover/movie", params: { ...hiddenParams, page: 1 } },
   ];
 
@@ -1818,7 +1824,7 @@ export const fetchExploreHomeContent = async (
   }
 
   for (const id of selectedGenres) {
-    batchRequests.push({ id: `genre_${id}`, endpoint: "/discover/movie", params: { with_genres: id, sort_by: "popularity.desc", page: 1 } });
+    batchRequests.push({ id: `genre_${id}`, endpoint: "/discover/movie", params: { ...langParams, with_genres: id, sort_by: "popularity.desc", page: 1 } });
   }
 
   const batchData = await fetchBatchWithCache(batchRequests, { forceRefresh });
