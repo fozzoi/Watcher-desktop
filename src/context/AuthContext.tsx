@@ -7,11 +7,12 @@ import { AsyncStorage, setCloudOnlyStorage } from '@/utils/storage';
 import { syncManager, isApplyingCloudState } from '@/utils/syncManager';
 
 const AUTH_API_BASE = 'https://watcher-api-rho.vercel.app';
-const APP_VERSION = '3.0.47';
+const APP_VERSION = '3.0.48';
 
 if (typeof window !== 'undefined') {
   const isTauri = '__TAURI__' in window || '__TAURI_INTERNALS__' in window;
   const platformLabel = navigator.platform || 'Desktop';
+  axios.defaults.headers.common['x-client-platform'] = isTauri ? 'tauri' : 'web';
   axios.defaults.headers.common['x-device-name'] = isTauri
     ? `Watcher Desktop (${platformLabel})`
     : `Watcher Web (${platformLabel})`;

@@ -1,6 +1,6 @@
 {
   "name": "watcher-tauri",
-  "version": "3.0.47",
+  "version": "3.0.48",
   "private": true,
   "scripts": {
     "dev": "next dev",
