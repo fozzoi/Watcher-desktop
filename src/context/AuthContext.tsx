@@ -7,7 +7,7 @@ import { AsyncStorage, setCloudOnlyStorage } from '@/utils/storage';
 import { syncManager, isApplyingCloudState } from '@/utils/syncManager';
 
 const AUTH_API_BASE = 'https://watcher-api-rho.vercel.app';
-const APP_VERSION = '3.0.49';
+const APP_VERSION = '3.0.50';
 
 if (typeof window !== 'undefined') {
   const isTauri = '__TAURI__' in window || '__TAURI_INTERNALS__' in window;
@@ -18,6 +18,19 @@ if (typeof window !== 'undefined') {
     : `Watcher Web (${platformLabel})`;
   axios.defaults.headers.common['x-device-os'] = platformLabel;
   axios.defaults.headers.common['x-app-version'] = APP_VERSION;
+
+  axios.interceptors.request.use((reqConfig) => {
+    try {
+      if (typeof reqConfig.url === 'string' && reqConfig.url.startsWith(AUTH_API_BASE)) {
+        const saved = window.localStorage.getItem('watcher_auth_token');
+        if (saved && !reqConfig.headers?.Authorization && !reqConfig.headers?.authorization) {
+          reqConfig.headers = reqConfig.headers || {};
+          reqConfig.headers.Authorization = `Bearer ${saved.trim()}`;
+        }
+      }
+    } catch {}
+    return reqConfig;
+  });
 }
 const DEFAULT_CLIENT_ID = 
   process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || 
