@@ -7,7 +7,7 @@ import { AsyncStorage, setCloudOnlyStorage } from '@/utils/storage';
 import { syncManager, isApplyingCloudState } from '@/utils/syncManager';
 
 const AUTH_API_BASE = 'https://watcher-api-rho.vercel.app';
-const APP_VERSION = '3.0.51';
+const APP_VERSION = '3.0.52';
 
 if (typeof window !== 'undefined') {
   const isTauri = '__TAURI__' in window || '__TAURI_INTERNALS__' in window;

@@ -2,8 +2,11 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import Script from "next/script";
+import Link from "next/link";
+import { useAuth } from "@/context/AuthContext";
 
 const API_BASE = "https://watcher-api-rho.vercel.app";
+const ADMIN_EMAIL = "anuanoopthoppilanu@gmail.com";
 const TOKEN_KEY = "watcher_admin_jwt";
 const EMAIL_KEY = "watcher_admin_email";
 
@@ -55,13 +58,19 @@ function fmtTime(iso?: string) {
 }
 
 export default function AdminLogsPage() {
-  const [token, setToken] = useState<string>("");
-  const [email, setEmail] = useState<string>("");
+  const { user: appUser, token: appToken, isLoading: appAuthLoading } = useAuth();
+  const [adminToken, setAdminToken] = useState<string>("");
+  const [adminEmail, setAdminEmail] = useState<string>("");
   const [loginError, setLoginError] = useState<string>("");
   const [secretInput, setSecretInput] = useState<string>("");
   const [googleClientId, setGoogleClientId] = useState<string>("");
   const [gsiReady, setGsiReady] = useState<boolean>(false);
   const googleBtnRef = useRef<HTMLDivElement | null>(null);
+
+  const appEmail = String(appUser?.email || "").trim().toLowerCase();
+  const hasAppAdminSession = Boolean(appToken && appEmail === ADMIN_EMAIL);
+  const token = hasAppAdminSession ? (appToken || "") : adminToken;
+  const email = hasAppAdminSession ? (appUser?.email || ADMIN_EMAIL) : adminEmail;
 
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [totalMatched, setTotalMatched] = useState<number>(0);
@@ -81,8 +90,8 @@ export default function AdminLogsPage() {
       const savedToken = window.sessionStorage.getItem(TOKEN_KEY) || "";
       const savedEmail = window.sessionStorage.getItem(EMAIL_KEY) || "";
       if (savedToken) {
-        setToken(savedToken);
-        setEmail(savedEmail);
+        setAdminToken(savedToken);
+        setAdminEmail(savedEmail);
       }
     } catch {}
 
@@ -95,8 +104,8 @@ export default function AdminLogsPage() {
   }, []);
 
   const saveSession = (nextToken: string, nextEmail: string) => {
-    setToken(nextToken);
-    setEmail(nextEmail);
+    setAdminToken(nextToken);
+    setAdminEmail(nextEmail);
     try {
       window.sessionStorage.setItem(TOKEN_KEY, nextToken);
       window.sessionStorage.setItem(EMAIL_KEY, nextEmail);
@@ -104,8 +113,8 @@ export default function AdminLogsPage() {
   };
 
   const clearSession = useCallback(() => {
-    setToken("");
-    setEmail("");
+    setAdminToken("");
+    setAdminEmail("");
     try {
       window.sessionStorage.removeItem(TOKEN_KEY);
       window.sessionStorage.removeItem(EMAIL_KEY);
@@ -221,23 +230,38 @@ export default function AdminLogsPage() {
           {token && (
             <div className="flex items-center gap-3 text-sm">
               <span className="font-mono text-xs text-slate-300">{email || "Admin"}</span>
-              <button
-                type="button"
-                onClick={clearSession}
-                className="px-3 py-1.5 rounded-lg bg-[#1a2030] border border-[#262e42] hover:border-indigo-500 text-xs font-semibold"
-              >
-                Sign out
-              </button>
+              {!hasAppAdminSession && (
+                <button
+                  type="button"
+                  onClick={clearSession}
+                  className="px-3 py-1.5 rounded-lg bg-[#1a2030] border border-[#262e42] hover:border-indigo-500 text-xs font-semibold"
+                >
+                  Sign out
+                </button>
+              )}
             </div>
           )}
         </header>
 
         {!token ? (
           <section className="max-w-md mx-auto mt-14 bg-[#131722] border border-[#262e42] rounded-xl p-6 text-center">
-            <h2 className="text-lg font-semibold mb-2">Admin Sign In</h2>
-            <p className="text-sm text-[#8b95b0] mb-5">
-              Sign in with the authorized admin Google account to view Watcher API request logs, clients, devices, and locations.
-            </p>
+            <h2 className="text-lg font-semibold mb-2">Admin Access</h2>
+            {appAuthLoading ? (
+              <p className="text-sm text-[#8b95b0] mb-4">Checking your Watcher Google session...</p>
+            ) : appUser && appEmail !== ADMIN_EMAIL ? (
+              <p className="text-sm text-amber-300 mb-4">
+                Signed in as <span className="font-mono">{appUser.email}</span>. Admin access is enabled only for{" "}
+                <span className="font-mono">{ADMIN_EMAIL}</span>.
+              </p>
+            ) : (
+              <p className="text-sm text-[#8b95b0] mb-5">
+                Sign in with <span className="font-mono">{ADMIN_EMAIL}</span> (or sign in via{" "}
+                <Link href="/settings" className="text-indigo-400 underline">
+                  Settings
+                </Link>
+                ) to view Watcher API request logs.
+              </p>
+            )}
             <div ref={googleBtnRef} className="flex justify-center min-h-[44px]" />
             {!googleClientId && (
               <p className="text-xs text-[#8b95b0] mt-2">Loading Google Sign-In...</p>
