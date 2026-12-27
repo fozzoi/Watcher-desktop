@@ -581,15 +581,19 @@ function PlayerContent() {
       try {
         const storedHistory = await AsyncStorage.getItem('history');
         let currentHistory = storedHistory ? JSON.parse(storedHistory) : [];
+        if (!Array.isArray(currentHistory)) currentHistory = [];
         currentHistory = currentHistory.filter((item: any) => !(item.id === tmdbId && (!item.media_type || item.media_type === typeStr)));
+        const now = Date.now();
         currentHistory.unshift({
           id: tmdbId,
           title: titleStr,
           media_type: typeStr,
           poster_path: posterPath,
-          watchedAt: Date.now()
+          added_at: now,
+          created_at: now,
+          watchedAt: now,
         });
-        await AsyncStorage.setItem('history', JSON.stringify(currentHistory.slice(0, 100)));
+        await AsyncStorage.setItem('history', JSON.stringify(currentHistory));
       } catch (e) {}
     }
 

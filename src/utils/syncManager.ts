@@ -691,6 +691,13 @@ export const syncManager = {
           }
         }
       }
+      // Guard against accidental truncation (e.g. a stale/capped localStorage write shrinking a large list)
+      // silently emitting hundreds of destructive `remove` mutations and wiping other devices.
+      const removedCount = mutations.filter((m) => m.action === 'remove').length;
+      if (oldMap.size >= 50 && newMap.size > 0 && removedCount > 25 && removedCount / oldMap.size > 0.3) {
+        console.warn(`[SyncManager] Blocked unexpected mass removal for "${type}": ${oldMap.size} -> ${newMap.size} (${removedCount} removals).`);
+        return;
+      }
       // Only collapse to 'clear' when multiple items were wiped at once; single-item removal must stay 'remove'.
       if (oldMap.size > 1 && !newMap.size) {
         mutations.splice(0, mutations.length, { type, action: 'clear' });
